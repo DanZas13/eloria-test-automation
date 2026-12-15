@@ -500,3 +500,225 @@ GitHub remote and CI/CD.
 
 Future framework components will be introduced incrementally
 when justified by concrete testing requirements.
+
+## Checkpoint 004 — 2026-12-15 (Pacific Time)
+
+**Status:** First functional Selenium UI test implemented.
+An intermittent element lookup failure was investigated and
+addressed with a targeted explicit wait. Five consecutive
+successful Maven executions reported by Denys. Changes committed.
+
+### Manual exploration and test design
+
+Denys inspected the official Selenium demonstration web form
+using Chrome DevTools and examined the relevant HTML elements.
+
+https://www.selenium.dev/selenium/web/web-form.html
+
+| Element | Verified locator | Matches |
+|---|---|---|
+| Text input | `By.id("my-text-id")` | 1 |
+| Submit button | `By.cssSelector("button[type='submit']")` | 1 |
+| Confirmation message | `By.id("message")` | 1 |
+
+Each selected locator matched exactly one element on its
+respective page.
+
+The CSS class selector `.form-control` matched nine elements
+and was rejected for locating the individual text input.
+
+Denys manually submitted the form using `Eloria Airlines`
+and verified the expected confirmation message `Received!`.
+
+### First functional UI test
+
+Created:
+
+`src/test/java/com/eloria/tests/WebFormTest.java`
+
+- Package: `com.eloria.tests`
+- Method: `verifySuccessfulFormSubmission()`
+- Browser: visible Google Chrome
+- Driver management: Selenium Manager
+- Test data: `Eloria Airlines`
+- Expected confirmation: `Received!`
+
+The test uses separate `WebElement` variables and introduces:
+
+| Method | Purpose |
+|---|---|
+| `findElement()` | Locate an element |
+| `sendKeys()` | Enter text |
+| `click()` | Submit the form |
+| `getText()` | Retrieve visible confirmation text |
+
+TestNG verification:
+
+```java
+Assert.assertEquals(actualMessage, "Received!");
+```
+
+Browser cleanup uses `try-finally` and `driver.quit()`.
+
+Both existing smoke tests remain unchanged.
+
+### Initial execution evidence
+
+Denys manually executed the Maven test lifecycle twice
+without changing the source code between executions.
+
+| Run | Tests / Failures / Errors / Skipped | Outcome | Total time |
+|---|---|---|---|
+| 1 | 3 / 0 / 0 / 0 | BUILD SUCCESS | 5.842 s |
+| 2 | 3 / 1 / 0 / 0 | BUILD FAILURE | 4.055 s |
+
+The second execution exposed an intermittent failure and
+demonstrated the importance of repeated test execution.
+
+### Failure analysis
+
+The original Surefire failure report was independently
+inspected by the agent during investigation.
+
+- Exception: `NoSuchElementException`
+- Location: `WebFormTest.java:24` in the original implementation
+- Failed locator: `By.id("message")`
+- Implicit wait: 0
+- Page load strategy: `normal`
+
+The original implementation attempted to locate the
+confirmation message immediately after `submitButton.click()`.
+
+Selenium could not locate the element at lookup time.
+The assertion was never reached.
+
+A synchronization issue following form submission was the
+leading hypothesis. The available evidence did not conclusively
+establish the root cause.
+
+### Synchronization improvement
+
+Replaced the immediate confirmation element lookup with a
+targeted explicit wait.
+
+```java
+WebDriverWait wait = new WebDriverWait(driver, Duration.ofSeconds(10));
+WebElement confirmationMessage = wait.until(
+        ExpectedConditions.visibilityOfElementLocated(By.id("message")));
+```
+
+The wait allows up to ten seconds for the confirmation element
+to become visible and returns the element as soon as the
+condition succeeds.
+
+All existing locators, test data, assertion and browser cleanup
+were preserved.
+
+No implicit waits, `Thread.sleep()`, automatic test retries,
+additional dependencies or architectural components introduced.
+
+### Post-fix verification
+
+Denys reported five consecutive successful Maven test
+executions following the explicit wait implementation.
+
+| Metric | Result |
+|---|---|
+| Consecutive successful Maven runs | 5 |
+| Tests per run | 3 |
+| Successful individual test executions | 15 |
+| Failures | 0 |
+| Last Maven execution | BUILD SUCCESS |
+| Last Maven total time | 3.455 s |
+
+Individual timings for the first four post-fix executions
+were not recorded in this checkpoint.
+
+Improved reproducibility was observed. Five consecutive
+successful runs provide encouraging evidence, although
+absolute stability is not guaranteed.
+
+### Remaining warning
+
+The existing Chrome DevTools Protocol compatibility warning
+remains present.
+
+- Requested CDP version: 159.
+- Closest supported version selected: 158.
+
+The warning was independently confirmed in the latest
+Surefire XML report and remained non-blocking during the
+recorded successful execution.
+
+Decision: Continue monitoring without changing dependencies.
+
+### Git checkpoint
+
+Verified through read-only Git repository inspection.
+
+| Property | Value |
+|---|---|
+| Commit | `a108a3b` |
+| Branch | `main` |
+| Message | `Add functional web form test with explicit wait` |
+| Files changed | 1 |
+| Insertions | 38 |
+| Deletions | 0 |
+
+Committed file:
+
+- `src/test/java/com/eloria/tests/WebFormTest.java`
+
+Previous commit `89c8f82` documents Checkpoint 003.
+
+### Repository status
+
+Snapshot taken before Checkpoint 004 was appended.
+
+```text
+## main
+```
+
+- Current HEAD: `a108a3b`.
+- Working tree clean.
+- No staged, unstaged or untracked changes observed.
+
+### Verification scope
+
+Manually performed and reported by Denys:
+
+- Chrome DevTools exploration and locator uniqueness checks.
+- Manual form submission and confirmation message verification.
+- Initial successful and failed Maven executions.
+- Five consecutive successful post-fix Maven executions.
+- Reported Maven total execution times.
+
+Independently verified by the agent through read-only inspection:
+
+- Original Surefire failure evidence during investigation.
+- Current test implementation and explicit wait.
+- Existing smoke tests and Maven configuration.
+- Latest retained Surefire report containing three passing tests.
+- CDP compatibility warning.
+- Git commit, commit contents and clean working tree.
+
+No builds or tests were executed by the agent during this
+checkpoint preparation.
+
+### Current verified baseline
+
+| Test class | Test method | Last reported result |
+|---|---|---|
+| `EnvironmentSmokeTest` | `verifyBasicCalculation()` | PASS |
+| `BrowserSmokeTest` | `verifyPageTitle()` | PASS |
+| `WebFormTest` | `verifySuccessfulFormSubmission()` | PASS |
+
+### Engineering lessons and decisions
+
+- Inspect HTML and verify locator uniqueness before automation.
+- Repeat successful tests to evaluate reproducibility.
+- Investigate failures using execution reports and source code.
+- Distinguish confirmed evidence from root-cause hypotheses.
+- Apply explicit waits to specific observable conditions.
+- Preserve assertions and avoid masking failures with retries.
+- Introduce framework abstractions only when justified.
