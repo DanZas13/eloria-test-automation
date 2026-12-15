@@ -179,3 +179,324 @@ reporting/logging, Maven Wrapper and CI/CD.
 
 Exact Maven execution version and public demo application
 remain to be verified or selected.
+
+## Checkpoint 003 — 2026-12-15 (Pacific Time)
+
+**Status:** Selenium WebDriver integrated. First browser smoke
+test implemented and verified through successful execution,
+intentional assertion failure and successful recovery. Both
+smoke tests passing. Selenium integration committed. Working
+tree clean at inspection time.
+
+### Selenium WebDriver integration
+
+Added Selenium Java to `pom.xml` with test scope.
+
+| Component | Version / Configuration |
+|---|---|
+| Java | 21 LTS |
+| TestNG | `7.11.0` |
+| Maven Surefire Plugin | `3.5.4` |
+| Selenium Java | `4.54.0` |
+| Selenium dependency scope | `test` |
+| Browser | Google Chrome |
+| Execution mode | Visible, non-headless |
+| Driver management | Selenium Manager |
+
+Dependency added:
+
+```xml
+<dependency>
+    <groupId>org.seleniumhq.selenium</groupId>
+    <artifactId>selenium-java</artifactId>
+    <version>4.54.0</version>
+    <scope>test</scope>
+</dependency>
+```
+
+Existing Java 21, TestNG and Maven Surefire configuration
+preserved.
+
+No additional driver management dependency, hardcoded driver
+path or architectural components introduced.
+
+### Regression verification after dependency integration
+
+Denys manually executed the Maven test lifecycle after adding
+Selenium and before introducing the browser smoke test.
+
+| Tests run | Failures | Errors | Skipped | Outcome |
+|---|---|---|---|---|
+| 1 | 0 | 0 | 0 | BUILD SUCCESS |
+
+The existing `EnvironmentSmokeTest` remained green after
+Selenium dependency integration.
+
+### First browser smoke test
+
+Created:
+
+`src/test/java/com/eloria/tests/BrowserSmokeTest.java`
+
+- Package: `com.eloria.tests`
+- Class: `BrowserSmokeTest`
+- Test method: `verifyPageTitle()`
+- Test framework: TestNG
+- Browser automation: Selenium WebDriver
+
+Official Selenium demonstration webpage:
+
+https://www.selenium.dev/selenium/web/web-form.html
+
+Expected page title: `Web form`
+
+The test performs the following operations:
+
+1. Initialize a visible Google Chrome browser session.
+2. Navigate to the official Selenium Web form demonstration page.
+3. Retrieve the page title using `driver.getTitle()`.
+4. Verify the title using TestNG `Assert.assertEquals()`.
+5. Terminate the browser session using `driver.quit()`.
+
+The existing `EnvironmentSmokeTest` remains unchanged.
+
+### Selenium Manager and driver management
+
+Browser initialization:
+
+```java
+WebDriver driver = new ChromeDriver();
+```
+
+The implementation relies on Selenium's built-in Selenium Manager
+for automatic ChromeDriver resolution when required.
+
+Selenium Manager can detect the installed browser version,
+resolve a compatible driver, download it when necessary and
+reuse cached driver binaries.
+
+No manually configured ChromeDriver executable path is required.
+
+Default Selenium Manager cache location:
+
+`~/.cache/selenium/`
+
+Exact driver version, download activity and cache contents were
+not independently inspected.
+
+### Resource management and browser cleanup
+
+The browser smoke test uses a `try-finally` structure.
+
+```java
+try {
+    driver.get("https://www.selenium.dev/selenium/web/web-form.html");
+    Assert.assertEquals(driver.getTitle(), "Web form");
+} finally {
+    driver.quit();
+}
+```
+
+Once the WebDriver session has been successfully initialized,
+the `finally` block ensures that browser cleanup is attempted
+during normal completion and assertion failure.
+
+`driver.quit()` terminates the WebDriver session and closes
+its associated browser windows.
+
+Denys visually confirmed that Chrome opened and closed
+automatically during execution, including the intentional
+assertion failure.
+
+### Browser test execution evidence
+
+All three executions below were performed manually by Denys.
+Results were reported by Denys and were not independently
+re-executed by the agent during journal preparation.
+
+| Scenario | Tests / Failures / Errors / Skipped | Outcome | Total time |
+|---|---|---|---|
+| Initial successful execution | 2 / 0 / 0 / 0 | BUILD SUCCESS | 7.348 s |
+| Intentional assertion failure | 2 / 1 / 0 / 0 | BUILD FAILURE | 3.328 s |
+| Restored correct expected title | 2 / 0 / 0 / 0 | BUILD SUCCESS | 3.864 s |
+
+#### Execution 1 — Initial successful execution
+
+Expected title: `Web form`
+
+Actual title: `Web form`
+
+Both the environment smoke test and browser smoke test passed.
+
+Chrome opened and closed automatically.
+
+#### Execution 2 — Intentional assertion failure
+
+The expected page title was intentionally changed to an
+incorrect value.
+
+```text
+Expected: Eloria Airlines
+Actual:   Web form
+```
+
+The browser smoke test failed as intended.
+
+Maven reported BUILD FAILURE with one failed test and zero
+errors. The browser closed automatically despite the assertion
+failure.
+
+This exercise demonstrated that:
+
+- The browser test detects an incorrect expected result.
+- TestNG records the assertion failure.
+- Maven propagates the test failure to the build result.
+- Browser cleanup executes during assertion failure.
+
+#### Execution 3 — Successful recovery
+
+The expected page title was restored to `Web form`.
+
+```text
+Tests run: 2, Failures: 0, Errors: 0, Skipped: 0
+BUILD SUCCESS
+Total time: 3.864 s
+```
+
+The green baseline was restored.
+
+The correct expected title was subsequently confirmed through
+read-only inspection of the committed source code.
+
+### Observed non-blocking warnings
+
+The following warnings were reported by Denys during execution.
+
+#### SLF4J — No providers found
+
+```text
+SLF4J: No providers were found.
+```
+
+No SLF4J logging provider was available at runtime.
+
+The warning did not prevent the smoke tests from executing
+successfully.
+
+Decision: Defer logging configuration until required.
+
+#### Chrome DevTools Protocol version mismatch
+
+- Chrome DevTools Protocol (CDP) version: 159.
+- Closest version selected by Selenium: 158.
+
+Selenium reported a CDP version mismatch and selected the
+nearest supported version.
+
+The warning did not prevent browser initialization, navigation,
+page title verification or browser cleanup during the recorded
+successful executions.
+
+Decision: Monitor the warning. No dependency changes or
+additional CDP configuration introduced at this stage.
+
+Both warnings remain unresolved by design.
+
+### Git checkpoint
+
+Verified through read-only Git repository inspection.
+
+| Property | Value |
+|---|---|
+| Commit | `4693e8b` |
+| Branch | `main` |
+| Date | 2026-12-15 10:56:06 PT |
+| Message | `Add Selenium WebDriver and first browser smoke test` |
+| Files changed | 2 |
+| Insertions | 27 |
+| Deletions | 0 |
+
+Committed files:
+
+- `pom.xml` — Selenium dependency added.
+- `src/test/java/com/eloria/tests/BrowserSmokeTest.java` — new browser smoke test.
+
+Previous commit `65adc27` contains the engineering log with
+Checkpoints 001 and 002.
+
+### Repository status
+
+This snapshot was taken using read-only Git commands before
+Checkpoint 003 was appended to the engineering log.
+
+```text
+## main
+```
+
+- Current HEAD: `4693e8b`.
+- Working tree clean.
+- No staged changes.
+- No unstaged changes.
+- No untracked files observed.
+
+### Verification scope
+
+Manually executed and observed by Denys:
+
+- Regression test after Selenium dependency integration.
+- Three browser test executions.
+- Maven execution results and elapsed times.
+- Intentional assertion failure and recovery.
+- Visible Chrome startup and automatic shutdown.
+- SLF4J and CDP warnings.
+
+Independently verified by the agent through read-only inspection:
+
+- Existing engineering checkpoints.
+- Maven dependency and plugin configuration.
+- Both smoke test source files.
+- Restored expected page title.
+- `try-finally` and `driver.quit()` implementation.
+- Git commit history and commit contents.
+- Current branch and clean working tree.
+
+No builds or tests were executed by the agent during this
+inspection.
+
+### Engineering decisions
+
+- Preserve the existing environment smoke test.
+- Keep Selenium dependencies in test scope.
+- Use Selenium Manager for driver management.
+- Keep browser execution visible during initial development.
+- Use explicit resource cleanup through `try-finally`.
+- Verify both successful and intentionally failing scenarios.
+- Restore and verify the green baseline before committing.
+- Avoid unnecessary dependencies and premature abstractions.
+- Defer non-blocking warning resolution.
+
+### Current verified baseline
+
+| Test class | Test method | Last reported result |
+|---|---|---|
+| `EnvironmentSmokeTest` | `verifyBasicCalculation()` | PASS |
+| `BrowserSmokeTest` | `verifyPageTitle()` | PASS |
+
+Last reported Maven execution:
+
+```text
+Tests run: 2, Failures: 0, Errors: 0, Skipped: 0
+BUILD SUCCESS
+Total time: 3.864 s
+```
+
+### Deferred / not implemented
+
+Page Object Model, BaseTest, DriverFactory, shared browser
+lifecycle management, explicit wait utilities, external test
+configuration, logging provider configuration, CDP warning
+resolution, custom reporting, REST Assured, Maven Wrapper,
+GitHub remote and CI/CD.
+
+Future framework components will be introduced incrementally
+when justified by concrete testing requirements.
