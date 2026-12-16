@@ -722,3 +722,216 @@ checkpoint preparation.
 - Apply explicit waits to specific observable conditions.
 - Preserve assertions and avoid masking failures with retries.
 - Introduce framework abstractions only when justified.
+
+## Checkpoint 005 — 2026-12-15 (Pacific Time)
+
+**Status:** First controlled architectural refactoring completed.
+Browser lifecycle management centralized in BaseTest. Existing
+test behavior preserved. Regression, controlled failure and
+recovery verification completed. Changes committed.
+
+### Refactoring objective and architecture
+
+Duplicated browser initialization and cleanup were removed
+from BrowserSmokeTest and WebFormTest.
+
+Created:
+
+`src/test/java/com/eloria/base/BaseTest.java`
+
+The shared abstract base class introduces:
+
+- A protected, non-static `WebDriver` field.
+- Shared browser initialization and cleanup.
+- Inheritance through `extends BaseTest`.
+- Separation of browser lifecycle management from test logic.
+- Application of the DRY (Don't Repeat Yourself) principle.
+
+| Class | Responsibility |
+|---|---|
+| `BaseTest` | Shared browser lifecycle management |
+| `BrowserSmokeTest` | Page title verification |
+| `WebFormTest` | Functional form submission verification |
+| `EnvironmentSmokeTest` | Independent Java and TestNG smoke test |
+
+BrowserSmokeTest and WebFormTest extend BaseTest.
+EnvironmentSmokeTest remains unchanged and independent.
+
+### TestNG lifecycle management
+
+`@BeforeMethod` — `setUp()`
+
+- Initializes a new ChromeDriver instance before each browser
+  test method.
+- Preserves visible Chrome execution and Selenium Manager.
+- Provides an independent browser session for each test method.
+
+`@AfterMethod(alwaysRun = true)` — `tearDown()`
+
+- Requests cleanup even after a test failure.
+- Checks that the driver reference is non-null.
+- Calls `driver.quit()` to terminate the browser session.
+- Resets the driver reference to null after successful cleanup.
+
+The current architecture supports sequential execution only.
+
+### Behavior preservation
+
+The refactoring preserved:
+
+- All three existing test methods and assertions.
+- The existing Selenium demonstration page URL used by both browser tests.
+- All three manually verified form locators.
+- Test data `Eloria Airlines`.
+- Expected page title `Web form`.
+- Expected confirmation message `Received!`.
+- The 10-second explicit wait using
+  `ExpectedConditions.visibilityOfElementLocated`.
+
+No additional dependencies, static WebDriver, ThreadLocal,
+DriverFactory, Page Objects, configuration management or
+parallel execution introduced.
+
+### Manual verification reported by Denys
+
+Denys manually executed the Maven test lifecycle and visually
+observed browser initialization and cleanup.
+
+| Scenario | Tests executed | Failures | Outcome | Maven total time |
+|---|---|---|---|---|
+| Initial regression | 3 | 0 | BUILD SUCCESS | 7.411 s |
+| Controlled assertion failure | 3 | 1 | BUILD FAILURE | 4.250 s |
+| Latest successful recovery run | 3 | 0 | BUILD SUCCESS | 3.532 s |
+
+#### Controlled assertion failure
+
+The expected page title in BrowserSmokeTest was intentionally
+changed to an incorrect value.
+
+- Expected: `Eloria Airlines`
+- Actual: `Web form`
+
+The assertion failed as intended.
+
+Denys visually confirmed that both browser windows closed
+automatically despite the intentional failure.
+
+The correct expected title `Web form` was subsequently restored.
+
+#### Post-restoration reproducibility verification
+
+Denys reported five consecutive successful Maven executions
+after restoring the correct assertion.
+
+| Metric | Result |
+|---|---|
+| Consecutive successful Maven runs | 5 |
+| Tests per execution | 3 |
+| Successful individual test executions | 15 |
+| Failures | 0 |
+| Latest Maven total time | 3.532 s |
+
+Automatic opening and closing of both browser windows were
+observed throughout the verification runs.
+
+### Independently verified evidence
+
+The agent inspected the retained Surefire and TestNG reports
+using read-only operations.
+
+Reports inspected:
+
+- `target/surefire-reports/TestSuite.txt`
+- `target/surefire-reports/TEST-TestSuite.xml`
+- `target/surefire-reports/testng-results.xml`
+
+Latest retained execution:
+
+| Metric | Result |
+|---|---|
+| Tests run | 3 |
+| Failures | 0 |
+| Errors | 0 |
+| Skipped | 0 |
+| Surefire suite duration | 2.396 s |
+
+Inherited TestNG lifecycle execution was confirmed.
+
+| Test class | setUp() | Test method | tearDown() |
+|---|---|---|---|
+| `EnvironmentSmokeTest` | N/A | PASS | N/A |
+| `BrowserSmokeTest` | PASS | PASS | PASS |
+| `WebFormTest` | PASS | PASS | PASS |
+
+The Surefire suite duration and manually reported Maven total
+time represent different execution scopes.
+
+The final code review confirmed:
+
+- Correct BaseTest inheritance and lifecycle annotations.
+- Restoration of the original page title assertion.
+- Preservation of locators, assertions, test data and explicit wait.
+- Unchanged EnvironmentSmokeTest and Maven configuration.
+- No unintended or unrelated source code changes.
+
+The retained reports independently confirm the latest successful
+execution. Earlier runs and visual browser observations were
+reported by Denys.
+
+### Known limitations and unresolved warnings
+
+- Five consecutive successful executions provide regression
+  confidence. Absolute stability is not guaranteed.
+- Browser initialization and cleanup exception scenarios have
+  not been independently tested.
+- The existing SLF4J provider warning remains unresolved.
+- The CDP 159/158 compatibility warning remains unresolved
+  and was confirmed in the latest Surefire XML report.
+- Parallel execution is unsupported by the current design.
+
+No warning remediation was introduced during this refactoring.
+
+### Git checkpoint
+
+Verified through read-only Git repository inspection.
+
+| Property | Value |
+|---|---|
+| Commit | `eb16b35` |
+| Branch | `main` |
+| Date | 2026-12-15 16:22:17 PT |
+| Message | `Refactor browser lifecycle management into BaseTest` |
+| Files changed | 3 |
+| Insertions | 39 |
+| Deletions | 30 |
+
+Committed files:
+
+- `src/test/java/com/eloria/base/BaseTest.java` — created.
+- `src/test/java/com/eloria/tests/BrowserSmokeTest.java` — refactored.
+- `src/test/java/com/eloria/tests/WebFormTest.java` — refactored.
+
+Previous commit `ebb4843` documents Checkpoint 004.
+
+### Repository status
+
+Snapshot taken before Checkpoint 005 was appended.
+
+- Current branch: `main`.
+- Current HEAD: `eb16b35`.
+- Working tree clean.
+- No staged, unstaged or untracked changes observed.
+
+No builds or tests were executed by the agent during this
+checkpoint preparation.
+
+### Engineering lessons and decisions
+
+- Introduce abstractions in response to demonstrated duplication.
+- Separate browser lifecycle management from test behavior.
+- Use inheritance to share common TestNG lifecycle methods.
+- Maintain independent browser sessions for test isolation.
+- Verify cleanup during controlled assertion failures.
+- Preserve existing behavior during structural refactoring.
+- Review execution reports alongside manual observations.
+- Continue incremental, evidence-based framework development.
