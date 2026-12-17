@@ -935,3 +935,247 @@ checkpoint preparation.
 - Preserve existing behavior during structural refactoring.
 - Review execution reports alongside manual observations.
 - Continue incremental, evidence-based framework development.
+
+## Checkpoint 006 — December 15–16, 2026 (Pacific Time)
+
+**Status:** First Page Object Model refactoring completed.
+Page interactions and synchronization encapsulated in dedicated
+page objects. Existing test behavior preserved. Regression,
+controlled failure and recovery verification completed.
+Changes committed.
+
+### Refactoring objective and architecture
+
+Introduced the Page Object Model (POM) to separate webpage
+implementation details from test scenarios and assertions.
+
+Created:
+
+- `src/test/java/com/eloria/pages/WebFormPage.java`
+- `src/test/java/com/eloria/pages/ConfirmationPage.java`
+
+Refactored:
+
+- `src/test/java/com/eloria/tests/WebFormTest.java`
+
+| Class | Responsibility |
+|---|---|
+| `BaseTest` | Browser initialization and cleanup |
+| `WebFormPage` | Form navigation, locators and interactions |
+| `ConfirmationPage` | Confirmation synchronization and text retrieval |
+| `WebFormTest` | Test scenario, test data and assertions |
+
+Both page objects receive the existing WebDriver through
+constructor injection and store it in a private final field.
+
+Browser lifecycle ownership remains with BaseTest.
+
+### Page object implementation
+
+#### WebFormPage
+
+Encapsulates the demonstration page URL and form interactions.
+
+https://www.selenium.dev/selenium/web/web-form.html
+
+| Method | Responsibility |
+|---|---|
+| `open()` | Navigate to the demonstration form |
+| `enterText(String text)` | Enter the supplied test data |
+| `submit()` | Click Submit and return a ConfirmationPage |
+
+The `submit()` method represents navigation between two
+distinct webpages by returning a new ConfirmationPage
+instance using the same WebDriver session.
+
+#### ConfirmationPage
+
+Encapsulates the confirmation message locator and the existing
+explicit wait.
+
+`getConfirmationMessage()` waits up to ten seconds for the
+confirmation element to become visible and returns its visible
+text using `getText()`.
+
+The synchronization condition remains
+`ExpectedConditions.visibilityOfElementLocated`.
+
+### Behavior preservation
+
+All previously verified locators were preserved.
+
+| Element | Locator |
+|---|---|
+| Text input | `By.id("my-text-id")` |
+| Submit button | `By.cssSelector("button[type='submit']")` |
+| Confirmation message | `By.id("message")` |
+
+The refactoring also preserved:
+
+- Test method `verifySuccessfulFormSubmission()`.
+- Test data `Eloria Airlines`.
+- Expected confirmation message `Received!`.
+- TestNG assertion `Assert.assertEquals(actualMessage, "Received!")`.
+- The 10-second explicit wait introduced in Checkpoint 004.
+- Independent browser sessions and the BaseTest lifecycle.
+- Existing browser and environment smoke tests.
+
+Test data and assertions remain inside WebFormTest.
+
+No additional dependencies, BasePage, PageFactory, DriverFactory,
+shared wait utilities or configuration management introduced.
+
+### Manual verification
+
+The following Maven executions and browser observations were
+manually performed and reported during December 15, 2026.
+
+| Scenario | Result | Maven total time |
+|---|---|---|
+| Initial regression | 3 passed, BUILD SUCCESS | 9.574 s |
+| Controlled assertion failure | Expected failure, BUILD FAILURE | 5.096 s |
+| Latest successful recovery run | 3 passed, BUILD SUCCESS | 3.660 s |
+
+#### Controlled assertion failure
+
+The expected confirmation message in WebFormTest was
+intentionally changed to an incorrect value.
+
+- Expected: `Eloria Airlines!`
+- Actual: `Received!`
+
+The assertion failed as intended.
+
+Automatic browser initialization and cleanup were manually
+observed, including during the intentional failure.
+
+The correct expected confirmation message `Received!`
+was subsequently restored.
+
+#### Post-restoration reproducibility verification
+
+Five consecutive successful Maven executions were reported
+after restoring the correct assertion.
+
+| Metric | Result |
+|---|---|
+| Consecutive successful Maven runs | 5 |
+| Tests per execution | 3 |
+| Successful individual test executions | 15 |
+| Failures | 0 |
+| Latest Maven total time | 3.660 s |
+
+Individual timings for the preceding four successful recovery
+runs were not recorded in this checkpoint.
+
+### Independently verified evidence
+
+The agent inspected the committed source code and retained
+execution reports using read-only operations.
+
+Reports inspected:
+
+- `target/surefire-reports/TestSuite.txt`
+- `target/surefire-reports/TEST-TestSuite.xml`
+- `target/surefire-reports/testng-results.xml`
+
+Latest retained reports dated December 15, 2026:
+
+| Metric | Result |
+|---|---|
+| Tests run | 3 |
+| Failures | 0 |
+| Errors | 0 |
+| Skipped | 0 |
+| Surefire suite duration | 2.486 s |
+
+TestNG lifecycle verification:
+
+| Test class | setUp() | Test method | tearDown() |
+|---|---|---|---|
+| `EnvironmentSmokeTest` | N/A | PASS | N/A |
+| `BrowserSmokeTest` | PASS | PASS | PASS |
+| `WebFormTest` | PASS | PASS | PASS |
+
+The independently verified Surefire suite duration and manually
+reported Maven total time represent different execution scopes.
+
+The final source review confirmed:
+
+- Correct page object boundaries and constructor injection.
+- Preservation of locators, test data and synchronization.
+- Restoration of the original confirmation assertion.
+- Unchanged BaseTest and smoke tests.
+- Unchanged Maven configuration.
+- No unintended or unrelated modifications.
+
+The retained reports confirm the latest successful execution.
+Earlier executions, the controlled assertion failure and visual
+browser observations were manually reported.
+
+### Known limitations and unresolved warnings
+
+- Five consecutive successful runs provide reproducibility
+  evidence. Absolute stability is not guaranteed.
+- The existing SLF4J provider warning remains unresolved.
+- The CDP 159/158 compatibility warning remains unresolved
+  and was confirmed in the latest retained Surefire XML report.
+- Browser initialization and cleanup exception scenarios
+  have not been independently tested.
+- Parallel execution remains unsupported.
+- The demonstration form displays a generic confirmation.
+  The test does not verify server-side persistence or processing
+  of the exact submitted value.
+- The functional test depends on the availability of an
+  external Selenium demonstration website.
+
+No warning remediation was introduced during this refactoring.
+
+### Git checkpoint
+
+Verified through read-only Git repository inspection.
+
+| Property | Value |
+|---|---|
+| Commit | `9fc2661` |
+| Branch | `main` |
+| Date | 2026-12-16 16:16:57 PT |
+| Message | `Refactor WebFormTest using Page Object Model` |
+| Files changed | 3 |
+| Insertions | 61 |
+| Deletions | 16 |
+
+Committed files:
+
+- `WebFormPage.java` — created.
+- `ConfirmationPage.java` — created.
+- `WebFormTest.java` — refactored.
+
+Previous commit `4701ecd` documents Checkpoint 005.
+
+### Repository status
+
+Snapshot taken before Checkpoint 006 was appended.
+
+- Current branch: `main`.
+- Current HEAD: `9fc2661`.
+- Working tree clean.
+- No staged, unstaged or untracked changes observed.
+
+No builds or tests were executed by the agent during this
+checkpoint preparation.
+
+### Engineering lessons and acquired skills
+
+- Apply the Page Object Model to existing functional tests.
+- Encapsulate locators using private final fields.
+- Share WebDriver through constructor injection.
+- Represent page transitions through method return types.
+- Associate synchronization with the page owning the element.
+- Keep test data and assertions within test classes.
+- Separate browser lifecycle, page interactions and test intent.
+- Preserve behavior during incremental refactoring.
+- Validate structural changes through regression testing,
+  controlled failures and repeated successful executions.
+- Distinguish manual observations from independently
+  inspected execution evidence.
