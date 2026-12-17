@@ -8,6 +8,8 @@ public class WebFormPage {
 
     private final By textInput = By.id("my-text-id");
     private final By submitButton = By.cssSelector("button[type='submit']");
+    private final By firstRadio = By.id("my-radio-1");
+    private final By secondRadio = By.id("my-radio-2");
 
     public WebFormPage(WebDriver driver) {
         this.driver = driver;
@@ -24,5 +26,17 @@ public class WebFormPage {
     public ConfirmationPage submit() {
         driver.findElement(submitButton).click();
         return new ConfirmationPage(driver);
+    }
+
+    public boolean isFirstRadioSelected() {
+        return driver.findElement(firstRadio).isSelected();
+    }
+
+    public boolean isSecondRadioSelected() {
+        return driver.findElement(secondRadio).isSelected();
+    }
+
+    public void selectSecondRadio() {
+        driver.findElement(secondRadio).click();
     }
 }

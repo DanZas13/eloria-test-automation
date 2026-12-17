@@ -19,4 +19,24 @@ public class WebFormTest extends BaseTest {
 
         Assert.assertEquals(actualMessage, "Received!");
     }
+
+    @Test
+    public void verifyRadioButtonSelection() {
+        WebFormPage webFormPage = new WebFormPage(driver);
+        webFormPage.open();
+
+        Assert.assertTrue(webFormPage.isFirstRadioSelected(),
+                "First radio button should be selected by default");
+
+        Assert.assertFalse(webFormPage.isSecondRadioSelected(),
+                "Second radio button should be unselected by default");
+
+        webFormPage.selectSecondRadio();
+
+        Assert.assertTrue(webFormPage.isSecondRadioSelected(),
+                "Second radio button should be selected after clicking it");
+
+        Assert.assertFalse(webFormPage.isFirstRadioSelected(),
+                "First radio button should be deselected after selecting the second");
+    }
 }
