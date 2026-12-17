@@ -1179,3 +1179,239 @@ checkpoint preparation.
   controlled failures and repeated successful executions.
 - Distinguish manual observations from independently
   inspected execution evidence.
+
+## Checkpoint 007 — December 16, 2026 (Pacific Time)
+
+**Status:** Functional coverage expanded through radio button
+selection and mutual exclusivity verification. Existing Page
+Object Model reused. Controlled failure and successful recovery
+completed. Four tests passing. Changes committed.
+
+### Manual exploration and test design
+
+Manual exploration was performed using Chrome DevTools on
+the official Selenium demonstration web form.
+
+https://www.selenium.dev/selenium/web/web-form.html
+
+| Element | Verified locator | Matches | Initial state |
+|---|---|---|---|
+| First radio button | `By.id("my-radio-1")` | 1 | Selected |
+| Second radio button | `By.id("my-radio-2")` | 1 | Unselected |
+
+Both radio buttons belong to the same HTML group through
+the shared attribute `name="my-radio"`.
+
+Manual interaction confirmed that selecting the second radio
+button automatically deselects the first.
+
+### HTML attributes and current selection state
+
+The HTML `checked` attribute defines the default checked
+state of a radio button.
+
+The current selection state can change during user interaction
+while the original HTML attribute remains unchanged.
+
+Selenium's `isSelected()` method retrieves the current
+selection state as a Boolean value.
+
+This distinction is essential when verifying state transitions
+after user interactions.
+
+### Page Object Model reuse
+
+Extended the existing WebFormPage with two private locators
+and three public methods.
+
+| Method | Responsibility |
+|---|---|
+| `isFirstRadioSelected()` | Retrieve the first radio button's current state |
+| `isSecondRadioSelected()` | Retrieve the second radio button's current state |
+| `selectSecondRadio()` | Click the second radio button |
+
+Added `verifyRadioButtonSelection()` to WebFormTest.
+
+The existing `verifySuccessfulFormSubmission()` method remains
+unchanged.
+
+The implementation reuses the existing BaseTest lifecycle
+and WebFormPage without introducing additional dependencies,
+waits, page objects or architectural abstractions.
+
+### Boolean assertions and state transitions
+
+Four TestNG assertions verify the initial states and the
+resulting states after selecting the second radio button.
+
+| Radio button | Initial state | After selecting second |
+|---|---|---|
+| First | Selected | Deselected |
+| Second | Unselected | Selected |
+
+The test uses:
+
+- `Assert.assertTrue()` for expected selected states.
+- `Assert.assertFalse()` for expected unselected states.
+- Descriptive failure messages identifying the affected
+  control and expected state.
+
+The final assertion verifies mutual exclusivity by checking
+that the first radio button becomes deselected.
+
+### Manual execution evidence
+
+The following Maven results and browser observations were
+manually reported.
+
+| Scenario | Result | Maven total time |
+|---|---|---|
+| Initial regression | 4 passed, BUILD SUCCESS | 15.678 s |
+| Controlled assertion failure | Expected failure, BUILD FAILURE | 6.949 s |
+| Latest successful recovery run | 4 passed, BUILD SUCCESS | 4.521 s |
+
+#### Controlled assertion failure
+
+The final `Assert.assertFalse()` was temporarily replaced
+with `Assert.assertTrue()`.
+
+The expected assertion failure occurred in
+`WebFormTest.verifyRadioButtonSelection()` at line 39.
+
+The first radio button was correctly deselected after the
+second radio button was selected. The intentionally incorrect
+assertion expected the opposite Boolean state.
+
+The original `Assert.assertFalse()` was restored and
+subsequently confirmed through committed source inspection.
+
+#### Post-restoration reproducibility verification
+
+Five consecutive successful Maven executions were manually
+reported after restoring the correct assertion.
+
+| Metric | Result |
+|---|---|
+| Consecutive successful Maven runs | 5 |
+| Tests per execution | 4 |
+| Successful individual test executions | 20 |
+| Failures | 0 |
+| Latest Maven total time | 4.521 s |
+
+Individual timings for the preceding four successful recovery
+runs were not recorded in this checkpoint.
+
+Automatic browser initialization and cleanup were manually
+observed during successful executions.
+
+### Independently verified evidence
+
+The agent inspected the committed source code and retained
+execution reports using read-only operations.
+
+Reports inspected:
+
+- `target/surefire-reports/TestSuite.txt`
+- `target/surefire-reports/TEST-TestSuite.xml`
+- `target/surefire-reports/testng-results.xml`
+
+Latest retained reports dated December 16, 2026:
+
+| Metric | Result |
+|---|---|
+| Tests run | 4 |
+| Failures | 0 |
+| Errors | 0 |
+| Skipped | 0 |
+| Surefire suite duration | 3.323 s |
+
+TestNG lifecycle verification:
+
+| Test method | setUp() | Test | tearDown() |
+|---|---|---|---|
+| `verifyBasicCalculation()` | N/A | PASS | N/A |
+| `verifyPageTitle()` | PASS | PASS | PASS |
+| `verifyRadioButtonSelection()` | PASS | PASS | PASS |
+| `verifySuccessfulFormSubmission()` | PASS | PASS | PASS |
+
+All three browser test methods completed their inherited
+setup and cleanup methods successfully.
+
+The two test methods within WebFormTest each received a
+separate browser lifecycle through BaseTest.
+
+Source inspection confirmed:
+
+- Both approved radio button locators.
+- Selenium `isSelected()` state retrieval.
+- All four Boolean assertions and descriptive messages.
+- Restoration of the final `assertFalse()` at line 39.
+- Preservation of the existing form submission test.
+- Unchanged browser lifecycle and Maven configuration.
+
+The retained reports confirm the latest successful execution.
+Earlier runs, controlled failure and visual browser observations
+were manually reported.
+
+### Known limitations and unresolved warnings
+
+- Five consecutive successful runs provide reproducibility
+  evidence. Absolute stability is not guaranteed.
+- Reverse radio selection, from the second radio button
+  back to the first, is not covered.
+- Keyboard-based radio button interaction is not covered.
+- The SLF4J provider warning remains unresolved.
+- The CDP 159/158 compatibility warning remains unresolved.
+- Parallel execution remains unsupported.
+- Functional tests depend on an external demonstration website.
+
+Both runtime warnings were independently confirmed in the
+latest retained Surefire XML report and remained non-blocking.
+
+### Git checkpoint
+
+Verified through read-only Git repository inspection.
+
+| Property | Value |
+|---|---|
+| Commit | `7647795` |
+| Branch | `main` |
+| Date | 2026-12-16 18:54:40 PT |
+| Message | `Add radio button selection and mutual exclusivity test` |
+| Files changed | 2 |
+| Insertions | 34 |
+| Deletions | 0 |
+
+Committed files:
+
+- `WebFormPage.java` — two locators and three methods added.
+- `WebFormTest.java` — one functional test method added.
+
+Previous commit `9b24840` documents Checkpoint 006.
+
+### Repository status
+
+Snapshot taken before Checkpoint 007 was appended.
+
+- Current branch: `main`.
+- Current HEAD: `7647795`.
+- Working tree clean.
+- No staged, unstaged or untracked changes observed.
+
+No builds or tests were executed by the agent during this
+checkpoint preparation.
+
+### Engineering lessons and acquired skills
+
+- Inspect radio button groups and verify locator uniqueness.
+- Distinguish default HTML attributes from current UI state.
+- Retrieve Boolean selection states using `isSelected()`.
+- Apply TestNG `assertTrue()` and `assertFalse()` assertions.
+- Write descriptive assertion failure messages.
+- Verify initial conditions and resulting state transitions.
+- Validate mutual exclusivity between related controls.
+- Reuse existing page objects for additional functional coverage.
+- Maintain independent browser lifecycles across multiple
+  test methods within the same class.
+- Validate assertions through controlled failures and recovery.
+- Expand functional coverage without unnecessary architecture.
