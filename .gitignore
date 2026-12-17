@@ -40,3 +40,18 @@ build/
 
 # Local IntelliJ IDEA settings
 .idea/
+
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+local.properties
+credentials.json
+
+# Private keys and certificates
+*.key
+*.pem
+*.p12
+*.pfx
+id_rsa
+id_ed25519
