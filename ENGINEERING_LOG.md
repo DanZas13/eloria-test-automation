@@ -1719,3 +1719,186 @@ No staged, unstaged or untracked changes were observed.
 - Separate human observations from independently verified
   evidence and retain explicit approval for history migration
   and remote publication.
+
+## Checkpoint 009 — December 17, 2026 (Pacific Time)
+
+**Aviation Flight Search Automation and Controlled Failure Verification**
+
+**Status:** AV-001 added Boston-to-London flight search coverage.
+The controlled failure isolated a reversed route expectation.
+Exact source restoration and two successful regressions followed.
+The implementation was committed and published to GitHub.
+
+### Application exploration and test design
+
+Manual browser exploration and independent DOM inspection of
+[BlazeDemo](https://blazedemo.com/) confirmed native departure
+and destination selectors named `fromPort` and `toPort`.
+Selecting Boston and London and submitting Find Flights sent
+a POST request to `/reserve.php`.
+
+The results page displayed a directional heading and a table
+with a selection control, flight number, airline, departure
+time, arrival time and price in each row. AV-001 verifies the
+search results without choosing a flight or entering checkout.
+
+### Page Object Model implementation
+
+The implementation reused the existing `BaseTest` browser
+lifecycle and added three files under `src/test/java/com/eloria/`.
+
+- `pages/FlightSearchPage.java` opens BlazeDemo, selects each
+  city by visible text using Selenium `Select` and returns a
+  `FlightResultsPage` after submitting the search.
+- `pages/FlightResultsPage.java` reads the heading and column
+  labels. It extracts direct cells and the selection control
+  relative to each displayed row. An immutable nested Java
+  `Flight` record preserves the cell count, displayed values
+  and button state. The test receives an unmodifiable list
+  without references to Selenium elements.
+- `tests/FlightSearchTest.java` defines the route and evaluates
+  the business requirements using TestNG assertions.
+
+Ten-second explicit waits synchronize on interactive search
+controls and visible results elements. The test evaluates
+the returned data immediately after the page is ready.
+
+### AV-001 acceptance criteria
+
+The test constructs the expected labels from the departure
+and destination variables and compares the complete text after
+stripping surrounding whitespace.
+
+| Element | Expected text |
+|---|---|
+| Route heading | `Flights from Boston to London:` |
+| Departure column | `Departs: Boston` |
+| Arrival column | `Arrives: London` |
+
+The test requires at least one displayed flight. For each
+displayed row it verifies six cells, a positive numeric flight
+identifier, a non-blank airline and a visible, enabled
+`Choose This Flight` button. It checks the displayed dollar
+format before parsing the amount with `BigDecimal` and
+requiring a value greater than zero.
+
+Row-level failures identify the one-based row number.
+Missing cells and controls remain detectable during validation.
+No fixed inventory count, airline, flight number or fare is
+required.
+
+### Manual execution history
+
+The project owner ran Maven four times on December 17, 2026.
+All completion times are Pacific Time. Each run had zero
+errors and zero skipped tests.
+
+| Execution | Time | Passed | Failed | Surefire | Maven total | Build |
+|---|---|---:|---:|---:|---:|---|
+| Initial regression | 17:46:54 | 5 | 0 | 11.90 s | 21.211 s | SUCCESS |
+| Controlled negative verification | 18:02:49 | 4 | 1 | 6.618 s | 8.570 s | FAILURE |
+| Recovery regression | 18:50:07 | 5 | 0 | 7.994 s | 9.866 s | SUCCESS |
+| Stability confirmation | 18:56:35 | 5 | 0 | 6.200 s | 7.344 s | SUCCESS |
+
+Maven totals and build outcomes came from the owner's console
+observations. The owner also saw four browser sessions during
+the initial run, including the BlazeDemo search.
+
+The agent inspected the initial and controlled failure reports
+before later runs replaced them. The recovery results were
+manually reported. The retained reports cover the final run.
+
+### Controlled assertion failure and restoration
+
+Only the expected heading expression in `FlightSearchTest.java`
+was temporarily reversed. The search still submitted Boston
+as the departure and London as the destination.
+
+Surefire and TestNG recorded the following failure in
+`verifyFlightSearchFromBostonToLondon()` at
+`FlightSearchTest.java:25`.
+
+```text
+java.lang.AssertionError: AV-001: Route heading expected [Flights from London to Boston:] but found [Flights from Boston to London:]
+```
+
+All four existing tests passed. TestNG recorded four successful
+setup and cleanup pairs, including `tearDown()` after AV-001
+failed. The failed heading assertion stopped AV-001 before
+its header and row checks.
+
+The temporary SHA-256 fingerprint matched before restoration.
+Restoring only the expected heading expression reproduced the
+original file byte-for-byte. Both page object fingerprints
+remained unchanged.
+
+| `FlightSearchTest.java` state | SHA-256 |
+|---|---|
+| Original and restored | `E0D1A0F57AED2A1D2121F8FD1608BB1F6457247631D85E6AFEE8CB0CAD21EC26` |
+| Temporary reversal | `714A50DADA5760561EFDE03C1C2EB81C774FA6BEF0181E2EF1C475D5CF8D552F` |
+
+### Independently verified final regression evidence
+
+The agent inspected `TestSuite.txt`, `TEST-TestSuite.xml` and
+`testng-results.xml` under `target/surefire-reports/`.
+
+| Test method | setUp() | Test | tearDown() | Surefire |
+|---|---|---|---|---:|
+| `verifyBasicCalculation()` | N/A | PASS | N/A | 0.001 s |
+| `verifyPageTitle()` | PASS | PASS | PASS | 0.314 s |
+| `verifyFlightSearchFromBostonToLondon()` | PASS | PASS | PASS | 1.726 s |
+| `verifyRadioButtonSelection()` | PASS | PASS | PASS | 0.386 s |
+| `verifySuccessfulFormSubmission()` | PASS | PASS | PASS | 0.893 s |
+
+The final suite completed in 6.200 s with five passing tests
+and four successful browser lifecycle pairs. The older
+`testng-failed.xml` was dated 18:02:49 PT and belonged to the
+controlled failure. The reports do not establish the exact
+number of flight rows processed or assertions executed.
+
+### Known limitations and unresolved warnings
+
+- The SLF4J provider warning and Selenium CDP 159/158
+  compatibility warning remained non-blocking.
+- Browser tests depend on the availability and markup of
+  BlazeDemo and the Selenium demonstration website.
+- AV-001 assumes BlazeDemo's six-column layout, numeric
+  identifiers and dollar prices with up to two decimal places.
+- Coverage is limited to one route. Flight times, empty-result
+  handling, flight selection and purchase behavior remain
+  outside this test.
+
+### Git checkpoint
+
+| Property | Value |
+|---|---|
+| Implementation commit | `7cf4041` |
+| Parent | `3d8f021` — Checkpoint 008 documentation |
+| Date | 2026-12-17 19:08:51 PT |
+| Message | `Add AV-001 flight search and results verification for Boston to London` |
+| Changes | 3 new Java files, 172 insertions, 0 deletions |
+
+### Repository status
+
+Human review of the push output and `git ls-remote` result
+confirmed publication to the private GitHub repository and
+remote `main` at `7cf4041`.
+
+Independent local inspection found an `origin/main` reflog
+entry recording an update by push at 19:26:56 PT. Before this
+checkpoint was appended, local `main` and its upstream
+`origin/main` both pointed to `7cf4041` with 15 commits,
+zero commits ahead or behind and a clean working tree.
+
+### Engineering lessons and acquired skills
+
+- Verify route direction across the heading and both column
+  labels using the same inputs as the search.
+- Separate page readiness waits from business assertions.
+- Extract row data into immutable records and retain displayed
+  values for actionable failure messages.
+- Validate currency syntax before comparing decimal amounts.
+- Isolate an assertion failure by changing only the expectation
+  and verify cleanup through TestNG configuration results.
+- Use file fingerprints to confirm exact restoration and
+  distinguish retained execution evidence from earlier runs.
