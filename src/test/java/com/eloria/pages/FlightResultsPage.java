@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class FlightResultsPage {
+    private final WebDriver driver;
     private final WebDriverWait wait;
 
     private final By routeHeading = By.tagName("h3");
@@ -18,6 +19,7 @@ public class FlightResultsPage {
     private final By departureHeader = By.cssSelector("table.table th:nth-of-type(4)");
     private final By arrivalHeader = By.cssSelector("table.table th:nth-of-type(5)");
     private final By flightRows = By.cssSelector("tbody tr");
+    private final By owningRow = By.xpath("./ancestor::tr[1]");
     private final By rowCells = By.xpath("./td");
     private final By selectionButton = By.cssSelector("input[type='submit'][value='Choose This Flight']");
 
@@ -25,6 +27,7 @@ public class FlightResultsPage {
                          boolean selectionButtonVisible, boolean selectionButtonEnabled) {}
 
     public FlightResultsPage(WebDriver driver) {
+        this.driver = driver;
         this.wait = new WebDriverWait(driver, Duration.ofSeconds(10));
     }
 
@@ -50,6 +53,41 @@ public class FlightResultsPage {
             }
         }
         return List.copyOf(flights);
+    }
+
+    public PurchasePage chooseFlightByNumber(String flightNumber) {
+        WebElement table = wait.until(ExpectedConditions.visibilityOfElementLocated(resultsTable));
+        List<WebElement> matches = table.findElements(flightRows).stream()
+                .filter(WebElement::isDisplayed)
+                .filter(row -> flightNumber.equals(flightNumberOf(row)))
+                .toList();
+
+        if (matches.size() != 1) {
+            throw new IllegalStateException("Expected one displayed row for flight " + flightNumber
+                    + ", found " + matches.size());
+        }
+
+        WebElement row = matches.getFirst();
+        List<WebElement> buttons = row.findElements(selectionButton);
+        if (buttons.size() != 1) {
+            throw new IllegalStateException("Expected one Choose This Flight button for flight "
+                    + flightNumber + ", found " + buttons.size());
+        }
+
+        WebElement button = wait.until(ExpectedConditions.elementToBeClickable(buttons.getFirst()));
+        WebElement owner = button.findElement(owningRow);
+        String actualNumber = flightNumberOf(owner);
+        if (!owner.equals(row) || !flightNumber.equals(actualNumber)) {
+            throw new IllegalStateException("Refusing to click: expected the selected row for flight "
+                    + flightNumber + ", but the button belongs to a row for '" + actualNumber + "'");
+        }
+
+        button.click();
+        return new PurchasePage(driver);
+    }
+
+    private String flightNumberOf(WebElement row) {
+        return cellText(row.findElements(rowCells), 1).strip();
     }
 
     private Flight readFlight(WebElement row) {
