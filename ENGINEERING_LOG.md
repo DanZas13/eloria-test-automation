@@ -1415,3 +1415,307 @@ checkpoint preparation.
   test methods within the same class.
 - Validate assertions through controlled failures and recovery.
 - Expand functional coverage without unnecessary architecture.
+
+## Checkpoint 008 — December 17, 2026 (Pacific Time)
+
+**GitHub Readiness, Privacy-Safe History Migration and First Remote Publication**
+
+**Status:** All twelve historical commits reconstructed with
+GitHub noreply attribution and verified against the original
+archive. Four tests passing. Preventive ignore rules committed.
+First push to the private GitHub repository completed and
+remote branch synchronization independently verified.
+
+### Publication readiness and privacy audit
+
+Following Checkpoint 007, the initial publication review
+identified personal email addresses in historical Git metadata.
+Changing the identity for future commits would leave those
+addresses in the existing history.
+
+The project owner retained `eloria-test-automation` as a
+separate local archive and selected an independent repository
+for reconstruction and continued development.
+
+The publication repository uses a repository-local GitHub
+noreply identity with `user.useConfigOnly` enabled. The local
+identity takes precedence over the global placeholder values.
+The migration preserved author attribution while replacing
+historical author and committer email addresses.
+
+### Independent history reconstruction
+
+All twelve commits were reconstructed in chronological order.
+Read-only inspection confirmed the following migration baseline.
+
+| Property | Original archive | Publication repository |
+|---|---|---|
+| Local repository | `eloria-test-automation` | `eloria-test-automation-github` |
+| Branch | `main` | `main` |
+| HEAD at migration | `57b1f32` | `51f0ba9` |
+| Commits | 12 | 12 |
+| Working tree | Clean | Clean |
+| Configured remotes | None | None |
+
+The agent compared the Git tree identifiers of corresponding
+commits in chronological order. All 12 pairs matched, with
+zero mismatches. This confirmed preservation of tracked file
+contents, directory structure and file modes at every revision.
+The comparison was repeated successfully after publication.
+
+Development continued in `eloria-test-automation-github`.
+The original archive remained clean at `57b1f32` without a
+configured remote.
+
+### Historical commit references
+
+Commit references in Checkpoints 001 through 007 correspond
+to the original archive. They remain unchanged to preserve
+the historical record.
+
+Git commit identifiers depend on author and committer metadata
+and parent commit identifiers. Replacing the email addresses
+changed commit identifiers throughout the reconstructed
+history even though the corresponding Git trees matched.
+
+| Historical milestone | Original archive | Publication repository |
+|---|---|---|
+| Radio button selection and mutual exclusivity test | `7647795` | `fc084e9` |
+| Checkpoint 007 documentation | `57b1f32` | `51f0ba9` |
+
+From Checkpoint 008 onward, commit references refer to the
+active publication repository unless identified as archive
+references.
+
+### Manual regression verification
+
+The project owner manually executed the Maven test lifecycle
+in the reconstructed repository on December 17, 2026, at
+06:44:42 PT. The owner reported BUILD SUCCESS, a total Maven
+time of 12.341 s and three visually confirmed browser opening
+and closing cycles.
+
+### Independently verified regression evidence
+
+The agent inspected the retained execution reports for the
+same run using read-only operations.
+
+- `target/surefire-reports/TestSuite.txt`
+- `target/surefire-reports/TEST-TestSuite.xml`
+- `target/surefire-reports/testng-results.xml`
+
+| Metric | Result |
+|---|---|
+| Tests run | 4 |
+| Failures | 0 |
+| Errors | 0 |
+| Skipped | 0 |
+| Surefire suite duration | 5.101 s |
+
+The Surefire counts agreed with the manually reported results.
+TestNG recorded a separate successful setup and cleanup pair
+for each browser test.
+
+| Test method | setUp() | Test | tearDown() |
+|---|---|---|---|
+| `verifyBasicCalculation()` | N/A | PASS | N/A |
+| `verifyPageTitle()` | PASS | PASS | PASS |
+| `verifyRadioButtonSelection()` | PASS | PASS | PASS |
+| `verifySuccessfulFormSubmission()` | PASS | PASS | PASS |
+
+The agent did not execute builds or tests during verification.
+The runtime warnings and coverage limitations documented in
+Checkpoint 007 remain applicable.
+
+### Preventive `.gitignore` improvements
+
+The following rules were appended without duplicating
+existing exclusions.
+
+```gitignore
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+local.properties
+credentials.json
+
+# Private keys and certificates
+*.key
+*.pem
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+```
+
+The agent verified each exclusion using `git check-ignore`
+with `--no-index` and hypothetical paths. No sensitive files
+were created. The `!.env.example` exception kept a sanitized
+configuration template eligible for tracking.
+
+### Git checkpoint
+
+Read-only inspection confirmed that `.gitignore` was the only
+modified tracked file before the commit and the only file
+included in the commit.
+
+| Property | Value |
+|---|---|
+| Commit | `aa9299b` |
+| Parent | `51f0ba9` |
+| Branch | `main` |
+| Date | 2026-12-17 06:53:39 PT |
+| Message | `Strengthen ignore rules for local credentials and private keys` |
+| Files changed | 1 |
+| Insertions | 16 |
+| Deletions | 1 |
+
+The single deletion in the diff reflects the addition of a
+missing newline after the existing `.idea/` rule. Its behavior
+was preserved. Java sources, Maven configuration and the
+engineering log remained unchanged.
+
+### Private GitHub repository and HTTPS configuration
+
+The project owner manually created an empty private GitHub
+repository to accept the reconstructed history. Human review
+of the GitHub interface confirmed its initial state and
+visibility. The owner handled HTTPS authentication.
+
+Local Git inspection confirmed that `origin` was the only
+remote and that its effective fetch and push URLs both
+resolved to the following destination.
+
+```text
+https://github.com/DanZas13/eloria-test-automation.git
+```
+
+No embedded credentials, URL rewrite rules, unexpected
+push settings or active pre-push hook were found.
+
+### Final pre-push audit
+
+The agent inspected the reachable commit metadata, messages,
+historical filenames and tracked contents before publication.
+
+| Verification area | Result |
+|---|---|
+| Branch and HEAD | `main` at `aa9299b` |
+| Working tree | Clean |
+| Tracked files | 9 |
+| Reachable commits | 13 |
+| Distinct historical file contents | 21 |
+| Approved noreply author addresses | 13/13 |
+| Approved noreply committer addresses | 13/13 |
+
+The review detected no personal email addresses, credentials,
+secrets, confidential project data or unintended generated
+files. Author names remain visible in Git metadata.
+
+Pattern searches and content review cannot guarantee detection
+of every sensitive value. Ignore rules protect against accidental
+addition of matching untracked files. They do not remove
+content already committed to history.
+
+The audit identified no publication blockers within its scope.
+The first push remained subject to explicit human approval.
+
+### First remote publication
+
+Following approval, the project owner manually executed the
+first push from the active development repository.
+
+```bash
+git push -u origin main
+```
+
+The owner reported that Git transferred 86 objects, created
+the remote `main` branch and configured local `main` to track
+`origin/main`. The successful push demonstrated authenticated
+write access to the private repository.
+
+### Manual post-push verification
+
+Human review of the GitHub repository screenshot confirmed
+the following observations.
+
+| Property | Observed value |
+|---|---|
+| Owner | `DanZas13` |
+| Repository | `eloria-test-automation` |
+| Visibility | Private |
+| Branch | `main` |
+| Commit count | 13 |
+| Latest commit | `aa9299b` |
+| Expected project structure | Visible |
+| Contributor attribution | `DanZas13` |
+
+### Independently verified post-push evidence
+
+The local `origin/main` reflog recorded an update by push on
+December 17, 2026, at 16:26:33 PT.
+
+The agent queried the actual GitHub branch reference using
+the authorized read-only command.
+
+```bash
+git ls-remote origin refs/heads/main
+```
+
+Git returned the following reference without initiating a
+new interactive authentication flow.
+
+```text
+aa9299bacf4be4de4be0c8507a925e5d0326fce1    refs/heads/main
+```
+
+The full identifier matched local `HEAD`, local `main` and
+the remote-tracking reference `origin/main`. The query
+verified the remote branch tip. Repository visibility and
+contributor attribution were verified through human review.
+
+### Repository status
+
+Snapshot taken after the first push and before Checkpoint 008
+was appended.
+
+| Property | Value |
+|---|---|
+| Active repository | `eloria-test-automation-github` |
+| Current branch | `main` |
+| Current HEAD | `aa9299b` |
+| Upstream | `origin/main` |
+| Remote main branch | `aa9299b` |
+| Commits | 13 |
+| Tracked files | 9 |
+| Commits ahead / behind | 0 / 0 |
+| Working tree | Clean |
+
+No staged, unstaged or untracked changes were observed.
+
+### Engineering lessons and acquired skills
+
+- Audit reachable history and tracked content before connecting
+  a project to a publication remote.
+- Configure repository-local noreply attribution and verify
+  both author and committer addresses across every revision.
+- Distinguish commit attribution from remote authentication.
+- Preserve an independent archive when reconstructing history.
+- Explain how metadata and parent references affect commit
+  identifiers and document equivalent historical milestones.
+- Compare Git trees in chronological order to verify each
+  reconstructed snapshot.
+- Validate a migrated project through regression execution
+  and independent inspection of retained test reports.
+- Test ignore patterns and exceptions with hypothetical paths
+  and review previously tracked content separately.
+- Inspect effective HTTPS destinations, URL rewrites and push
+  settings before authorizing publication.
+- Establish upstream tracking with `git push -u` and distinguish
+  local branches from remote-tracking references.
+- Query the remote branch directly with `git ls-remote` to
+  verify synchronization without updating local references.
+- Separate human observations from independently verified
+  evidence and retain explicit approval for history migration
+  and remote publication.
