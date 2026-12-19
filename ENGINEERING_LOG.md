@@ -1902,3 +1902,164 @@ zero commits ahead or behind and a clean working tree.
   and verify cleanup through TestNG configuration results.
 - Use file fingerprints to confirm exact restoration and
   distinguish retained execution evidence from earlier runs.
+
+## Checkpoint 010 — December 18, 2026 (Pacific Time)
+
+**Aviation Flight Selection and Purchase Page Navigation**
+
+**Status:** AV-002 extended the Boston-to-London workflow through
+flight selection and purchase form inspection. The controlled
+URL failure was isolated to AV-002. All six tests passed after
+exact source restoration. The implementation was published to
+GitHub in `aedce47`.
+
+### Test design and coverage boundary
+
+AV-001 verifies search results. AV-002 independently searches
+the same route, selects an available flight and checks that
+the purchase page is ready for passenger input. Each test uses
+its own browser session through `BaseTest`.
+
+Manual Chrome DevTools investigation found that two distinct
+flight selections produced different request payloads but
+identical flight details in the returned HTML. The discrepancy
+is documented in [BD-001](docs/defects/BD-001-flight-selection-data-mismatch.md).
+AV-002 checks navigation and control availability. It makes
+no assertion that the purchase summary matches the selection.
+
+### Page Object Model and flight selection
+
+- `FlightSelectionTest.java` reuses `FlightSearchPage` and the
+  immutable `Flight` records from `FlightResultsPage`. It filters
+  displayed flights in order, retaining those with a non-blank
+  number and a visible, enabled selection button. It chooses the
+  second eligible flight when possible and the only eligible
+  flight otherwise.
+- `FlightResultsPage.java` adds `chooseFlightByNumber()`. It
+  requires exactly one displayed row with the selected number
+  and exactly one matching button within that row. After waiting
+  for clickability, it checks the button's nearest ancestor row
+  and reads its flight number again. A mismatch stops the click.
+  A successful click returns a `PurchasePage`.
+- `PurchasePage.java` waits up to ten seconds for the form
+  targeting `/confirmation.php` to become visible. It exposes
+  the current URL and the state of the passenger name field
+  and purchase button. It provides no data entry or submission
+  methods.
+
+### AV-002 assertions
+
+Before selection, the test compares the full route heading
+with the heading derived from the search inputs. It requires
+at least one displayed flight and at least one eligible flight.
+
+After selection, it checks the exact URL
+`https://blazedemo.com/purchase.php` and separately verifies
+that the name field and `Purchase Flight` button are each
+visible and enabled. The selected flight number appears in
+the assertion diagnostics. The form readiness wait is
+independent of the expected URL.
+
+### Manual execution history
+
+The project owner ran Maven three times on December 18, 2026.
+All completion times are Pacific Time. All three runs had
+zero errors and zero skipped tests.
+
+| Execution | Time | Passed | Failed | Surefire | Maven total |
+|---|---|---:|---:|---:|---:|
+| Initial regression | 15:26:38 | 6 | 0 | 9.456 s | 19.358 s |
+| Controlled negative verification | 15:36:30 | 5 | 1 | 7.207 s | 9.265 s |
+| Recovery regression | 15:48:58 | 6 | 0 | 7.724 s | 9.671 s |
+
+Maven totals were manually reported. The agent inspected
+the initial and controlled failure reports before subsequent
+runs replaced them. The retained suite reports cover recovery.
+
+### Controlled assertion failure and exact restoration
+
+Only the expected URL at `FlightSelectionTest.java:45` changed
+temporarily from `/purchase.php` to `/reserve.php`. Surefire
+and TestNG recorded the following failure in
+`verifyFlightSelectionAndPurchasePageNavigation()`.
+
+```text
+java.lang.AssertionError: AV-002: Flight 234 - unexpected purchase page URL expected [https://blazedemo.com/reserve.php] but found [https://blazedemo.com/purchase.php]
+```
+
+The diagnostic identified flight 234 and the correct purchase
+URL. The other five tests passed, including AV-001. All five
+browser lifecycle pairs completed successfully. TestNG recorded
+an 87 ms `tearDown()` after the AV-002 failure.
+
+The source sequence indicates that the route and availability
+checks passed before the URL assertion stopped execution.
+The four subsequent control checks were therefore not reached.
+The reports do not identify which selection branch ran.
+
+The temporary file matched its recorded SHA-256 before the
+edit. Restoring the URL increased the file size by one byte
+and reproduced the original fingerprint. Both page object
+fingerprints remained unchanged throughout restoration.
+
+| `FlightSelectionTest.java` state | Bytes | SHA-256 |
+|---|---:|---|
+| Temporary URL | 2,499 | `459DED015080CF59487F3D4DAB44DC7334D3F4B45B7854F239D323AB9BD716D8` |
+| Original and restored | 2,500 | `E96B2692C60D16A83235C20A9BB53BCD220E08C079DF2A994EDF6695AE9A9C69` |
+
+### Independently verified recovery evidence
+
+The agent inspected `TestSuite.txt`, `TEST-TestSuite.xml` and
+`testng-results.xml` under `target/surefire-reports/`.
+All three files were dated December 18, 2026, at 15:48:58 PT.
+
+| Test method | setUp() | Test | tearDown() | Surefire |
+|---|---|---|---|---:|
+| `verifyBasicCalculation()` | N/A | PASS | N/A | 0.001 s |
+| `verifyPageTitle()` | PASS | PASS | PASS | 0.466 s |
+| `verifyFlightSearchFromBostonToLondon()` | PASS | PASS | PASS | 1.357 s |
+| `verifyFlightSelectionAndPurchasePageNavigation()` | PASS | PASS | PASS | 1.581 s |
+| `verifyRadioButtonSelection()` | PASS | PASS | PASS | 0.441 s |
+| `verifySuccessfulFormSubmission()` | PASS | PASS | PASS | 0.554 s |
+
+All five browser setup and cleanup pairs passed. The older
+`testng-failed.xml` at 15:36:30 PT belongs to the controlled
+failure run.
+
+### Known limitations and unresolved warnings
+
+- Selection depends on BlazeDemo's table layout and a unique
+  displayed flight number. Duplicate matches stop the test.
+- The exact URL and form locators depend on the demo site's
+  navigation and markup. Network payloads, passenger data,
+  payment and purchase confirmation are outside AV-002.
+- The existing SLF4J provider and Selenium CDP 159/158
+  compatibility warnings remained non-blocking.
+
+### Git checkpoint
+
+| Property | Value |
+|---|---|
+| Implementation commit | `aedce47` |
+| Parent | `aad7640` — Checkpoint 009 documentation |
+| Date | 2026-12-18 15:51:26 PT |
+| Message | `Add AV-002 flight selection and purchase page navigation verification` |
+| Changes | 1 modified and 2 new Java files, 134 insertions, 0 deletions |
+
+### Repository status
+
+The project owner confirmed the GitHub push. The local
+`origin/main` reflog recorded an update by push at 15:53:06 PT.
+Before the documentation changes, local `main` and its
+remote-tracking reference `origin/main` both pointed to
+`aedce47` with 17 commits and a clean working tree.
+
+### Engineering lessons and acquired skills
+
+- Choose a flight from eligible rows in display order and
+  verify the owning row immediately before clicking.
+- Separate page readiness from the navigation assertion so
+  an incorrect expectation produces a useful URL comparison.
+- Compare submitted values with returned HTML when investigating
+  discrepancies across pages. Record the evidence separately
+  from any hypothesis about the cause.
