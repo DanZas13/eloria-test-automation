@@ -11,6 +11,7 @@ import java.time.Duration;
 public class PurchasePage {
     private final WebDriver driver;
     private final WebElement form;
+    private final WebDriverWait wait;
 
     private final By purchaseForm = By.cssSelector("form[action$='/confirmation.php']");
     private final By passengerName = By.id("inputName");
@@ -18,7 +19,7 @@ public class PurchasePage {
 
     public PurchasePage(WebDriver driver) {
         this.driver = driver;
-        WebDriverWait wait = new WebDriverWait(driver, Duration.ofSeconds(10));
+        this.wait = new WebDriverWait(driver, Duration.ofSeconds(10));
         this.form = wait.until(ExpectedConditions.visibilityOfElementLocated(purchaseForm));
     }
 
@@ -40,5 +41,26 @@ public class PurchasePage {
 
     public boolean isPurchaseButtonEnabled() {
         return form.findElement(purchaseButton).isEnabled();
+    }
+
+    public String getPriceText() {
+        return displayedAmount("Price:");
+    }
+
+    public String getFeesAndTaxesText() {
+        return displayedAmount("Arbitrary Fees and Taxes:");
+    }
+
+    public String getTotalCostText() {
+        return displayedAmount("Total Cost:");
+    }
+
+    private String displayedAmount(String label) {
+        By paragraph = By.xpath("//p[starts-with(normalize-space(.), '" + label + "')]");
+        String text = wait.until(ExpectedConditions.visibilityOfElementLocated(paragraph)).getText().strip();
+        if (!text.startsWith(label)) {
+            throw new IllegalStateException("Expected label '" + label + "' in displayed text '" + text + "'");
+        }
+        return text.substring(label.length()).strip();
     }
 }
