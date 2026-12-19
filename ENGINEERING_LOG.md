@@ -2063,3 +2063,159 @@ remote-tracking reference `origin/main` both pointed to
 - Compare submitted values with returned HTML when investigating
   discrepancies across pages. Record the evidence separately
   from any hypothesis about the cause.
+
+## Checkpoint 011 — December 18, 2026 (Pacific Time)
+
+**Purchase Page Total Cost Verification Using BigDecimal**
+
+**Status:** AV-003 verified that the displayed total equals the
+displayed price plus fees and taxes. The test detected a
+deliberate one-cent discrepancy. All seven tests passed after
+exact source restoration. The implementation was published
+to GitHub in `6334503`.
+
+### Test design and monetary extraction
+
+`PurchaseTotalCostTest.java` runs independently through the
+existing `BaseTest` browser lifecycle. It uses `FlightSearchPage`
+to search from Boston to London and `FlightResultsPage` to
+select the first displayed flight with a non-blank number and
+a visible, enabled selection button.
+
+The three monetary values appear outside the purchase form.
+`PurchasePage.java` uses the existing ten-second explicit wait
+to locate each visible paragraph by its label at page scope.
+
+| Page method | Displayed label |
+|---|---|
+| `getPriceText()` | `Price:` |
+| `getFeesAndTaxesText()` | `Arbitrary Fees and Taxes:` |
+| `getTotalCostText()` | `Total Cost:` |
+
+The shared `displayedAmount()` helper reads the paragraph's
+visible text, checks the expected prefix and removes only that
+label and surrounding whitespace. Reading the entire paragraph
+keeps total extraction independent of the nested `<em>` tag.
+
+### Decimal validation and arithmetic verification
+
+The TestNG test validates each value before constructing a
+`BigDecimal` directly from its text. It accepts non-negative
+integers and decimals with one or two fractional digits.
+Price and total must be positive. Fees and taxes may be zero.
+
+```java
+BigDecimal expectedTotal = price.add(feesAndTaxes);
+```
+
+The assertion uses `displayedTotal.compareTo(expectedTotal) == 0`
+for exact numerical equality across decimal scales. It uses no
+fixed fare, rounding tolerance or floating-point conversion.
+The failure message includes both operands, the calculated
+total and the displayed total.
+
+### Manual execution history
+
+The project owner ran Maven three times on December 18, 2026.
+All completion times are Pacific Time. Each run had zero
+errors and zero skipped tests.
+
+| Execution | Time | Passed | Failed | Surefire | Maven total |
+|---|---|---:|---:|---:|---:|
+| Initial regression | 16:23:53 | 7 | 0 | 10.97 s | 13.227 s |
+| Controlled negative verification | 16:29:48 | 6 | 1 | 10.58 s | Not recorded |
+| Recovery regression | 18:42:39 | 7 | 0 | 10.14 s | 21.405 s |
+
+Maven totals were manually reported. The agent inspected the
+initial and controlled failure reports before later executions
+replaced them. The retained suite reports cover recovery.
+
+### Controlled one-cent failure and exact restoration
+
+The experiment temporarily added `new BigDecimal("0.01")` to
+the expected sum. The displayed price of 400 and fees and taxes
+of 514.76 correctly summed to 914.76. The adjustment raised
+the test expectation to 914.77.
+
+Surefire and TestNG recorded the following failure in
+`verifyPurchasePageTotalCost()` at `PurchaseTotalCostTest.java:43`.
+
+```text
+java.lang.AssertionError: AV-003: Price 400 + fees and taxes 514.76 gives a calculated total of 914.77, but the displayed total was 914.76 expected [true] but found [false]
+```
+
+Only AV-003 failed. The other six tests passed, including
+AV-001 and AV-002. TestNG recorded six successful browser
+setup and cleanup pairs, including an 88 ms `tearDown()`
+after the assertion failure.
+
+The temporary SHA-256 matched before restoration. Removing
+the one-cent adjustment restored the original calculation
+and reproduced the complete pre-experiment file byte-for-byte.
+
+| `PurchaseTotalCostTest.java` state | SHA-256 |
+|---|---|
+| Temporary adjustment | `677CBBF68B0EAAA37C4E4BD37908B5EC8243F5211A3F36E4406BC8C53FFF86FB` |
+| Original and restored | `C3E94F0BA9C905F179ADF59123E30254DC4AE9ECC391A0EDA2624534AB3E7720` |
+
+### Independently verified recovery evidence
+
+The agent inspected `TestSuite.txt`, `TEST-TestSuite.xml` and
+`testng-results.xml` under `target/surefire-reports/`.
+All three files were dated December 18, 2026, at 18:42:39 PT.
+
+| Test method | setUp() | Test | tearDown() | Surefire |
+|---|---|---|---|---:|
+| `verifyBasicCalculation()` | N/A | PASS | N/A | 0.000 s |
+| `verifyPageTitle()` | PASS | PASS | PASS | 0.318 s |
+| `verifyFlightSearchFromBostonToLondon()` | PASS | PASS | PASS | 1.169 s |
+| `verifyFlightSelectionAndPurchasePageNavigation()` | PASS | PASS | PASS | 1.387 s |
+| `verifyPurchasePageTotalCost()` | PASS | PASS | PASS | 1.383 s |
+| `verifyRadioButtonSelection()` | PASS | PASS | PASS | 0.402 s |
+| `verifySuccessfulFormSubmission()` | PASS | PASS | PASS | 0.642 s |
+
+All six browser lifecycle pairs passed. The older
+`testng-failed.xml` at 16:29:48 PT belongs to the controlled
+failure run.
+
+### Coverage limitations and unresolved warnings
+
+- [BD-001](docs/defects/BD-001-flight-selection-data-mismatch.md)
+  remains open. A purchase summary can be internally consistent
+  even when it describes a different flight. AV-003 does not
+  compare the purchase price with the selected results row or
+  independently validate the fee schedule.
+- Extraction assumes BlazeDemo's English labels and plain
+  decimal amounts. No passenger or payment data was entered
+  and no purchase was submitted.
+- The SLF4J provider and Selenium CDP 159/158 compatibility
+  warnings remained non-blocking.
+
+### Git checkpoint
+
+| Property | Value |
+|---|---|
+| Implementation commit | `6334503` |
+| Parent | `4c35547` — Checkpoint 010 and BD-001 documentation |
+| Date | 2026-12-18 18:45:20 PT |
+| Message | `Add AV-003 purchase total cost verification using BigDecimal` |
+| Changes | 1 modified and 1 new Java file, 77 insertions, 1 deletion |
+
+### Repository status
+
+The project owner confirmed publication to GitHub. The local
+`origin/main` reflog recorded an update by push at 18:45:41 PT.
+Before this checkpoint was appended, local `main` and
+`origin/main` both pointed to `6334503` with 19 commits and
+a clean working tree.
+
+### Engineering lessons and acquired skills
+
+- Locate displayed amounts by their labels and preserve the
+  original numeric text for format validation.
+- Construct decimal values from strings and compare monetary
+  amounts by numerical value across different scales.
+- Introduce a one-cent change to the expected sum to verify
+  that the assertion detects the smallest supported difference.
+- Distinguish internal arithmetic consistency from correctness
+  of the underlying flight and fare data.
