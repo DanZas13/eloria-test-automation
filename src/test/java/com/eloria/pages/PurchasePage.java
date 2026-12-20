@@ -88,6 +88,12 @@ public class PurchasePage {
         passengerInput(PassengerField.ZIP_CODE).sendKeys(details.zipCode(), Keys.TAB);
     }
 
+    public void replacePassengerField(PassengerField field, String value) {
+        WebElement input = passengerInput(field);
+        input.clear();
+        input.sendKeys(value, Keys.TAB);
+    }
+
     public PassengerDetails getPassengerDetails() {
         return new PassengerDetails(
                 getFieldValue(PassengerField.NAME),
