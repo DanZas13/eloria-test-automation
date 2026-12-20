@@ -2219,3 +2219,160 @@ a clean working tree.
   that the assertion detects the smallest supported difference.
 - Distinguish internal arithmetic consistency from correctness
   of the underlying flight and fare data.
+
+## Checkpoint 012 — December 19, 2026 (Pacific Time)
+
+**Passenger Information Form Verification**
+
+**Status:** AV-004 verified passenger field mapping, entry and
+retention on the purchase page without payment interaction or
+submission. A controlled City/State locator swap was detected
+by the accessible name check before any data was entered. All
+eight tests passed after restoration. The implementation was
+committed in `63e970c`.
+
+### Test design and coverage boundary
+
+`PassengerInformationTest.java` runs independently through the
+existing `BaseTest` browser lifecycle. It searches Boston to
+London with `FlightSearchPage` and selects the first displayed
+flight with a non-blank number and a visible, enabled selection
+button through `FlightResultsPage.chooseFlightByNumber()`.
+
+Payment controls, the Remember Me option and the Purchase Flight
+button are not used. No purchase was submitted.
+
+### Verified field mappings and synthetic data
+
+The project owner confirmed the field mappings before
+implementation.
+
+| Field | Locator ID | Expected label | Synthetic value |
+|---|---|---|---|
+| Name | `inputName` | `Name` | `Test Passenger` |
+| Address | `address` | `Address` | `100 Example Street` |
+| City | `city` | `City` | `Boston` |
+| State | `state` | `State` | `MA` |
+| Zip Code | `zipCode` | `Zip Code` | `02108` |
+
+The ZIP code remains a `String` to preserve the leading zero.
+
+### Page Object Model extension
+
+`PurchasePage.java` adds a public `PassengerField` enum and an
+immutable `PassengerDetails` record. A private map associates
+each field with its `By.id` locator. The test class receives no
+Selenium locators or elements.
+
+| Method | Responsibility |
+|---|---|
+| `isFieldVisible(field)` | Visible state |
+| `isFieldEnabled(field)` | Enabled state |
+| `isFieldEditable(field)` | Enabled and DOM property `readOnly` not true |
+| `getFieldAccessibleName(field)` | Computed accessible name |
+| `getFieldValue(field)` | Current value through `getDomProperty("value")` |
+| `enterPassengerDetails(details)` | Enter all five values, then Tab out of Zip Code |
+| `getPassengerDetails()` | Read all five current values |
+| `isPurchaseFormDisplayed()` | Purchase form still displayed |
+
+Inputs are located within the existing purchase form. Existing
+AV-002 and AV-003 methods remain unchanged.
+
+### AV-004 assertions
+
+Before entry, the test checks every field in turn. Each must be
+visible, enabled, editable and empty. Its accessible name must
+equal the expected visible label. A locator that points to the
+wrong input fails before typing.
+
+After all five values are entered and focus leaves Zip Code,
+the test reads every current value and asserts each field
+separately. Each failure message names the field and includes
+the expected and actual values. A final assertion requires the
+purchase form to remain displayed.
+
+An unchanged page does not prove that no network request
+occurred. Network activity was not captured by the test.
+
+### Manual execution history
+
+The project owner ran Maven three times on December 19, 2026.
+Each run had zero errors and zero skipped tests.
+
+| Execution | Passed | Failed | Build |
+|---|---:|---:|---|
+| Initial regression | 8 | 0 | SUCCESS |
+| Controlled locator swap | 7 | 1 | FAILURE |
+| Recovery regression | 8 | 0 | SUCCESS |
+
+Times for the initial regression and Maven totals were not
+recorded in this checkpoint.
+
+### Controlled locator swap and restoration
+
+Only two mappings in `PurchasePage.java` changed temporarily.
+`CITY` pointed to `By.id("state")` and `STATE` pointed to
+`By.id("city")`. Assertions and test data remained unchanged.
+
+The agent inspected the retained reports before the recovery
+run replaced them. TestNG recorded the failure in
+`verifyPassengerInformationEntry()` at 16:13:17 PT.
+
+```text
+java.lang.AssertionError: AV-004: Flight 43 - CITY field accessible name does not match its visible label expected [City] but found [State]
+```
+
+The accessible name check stopped the test during pre-entry
+field verification. No passenger data was typed and the value
+assertions were not reached. Only AV-004 failed.
+
+Both original mappings were then restored:
+`CITY` → `By.id("city")` and `STATE` → `By.id("state")`.
+No other changes were made during restoration. No file
+fingerprints were recorded for this experiment.
+
+### Independently verified recovery evidence
+
+The agent inspected `TEST-TestSuite.xml` and `testng-results.xml`
+under `target/surefire-reports/`. The suite ran from 16:15:53 to
+16:16:05 PT on December 19, 2026.
+
+| Metric | Result |
+|---|---|
+| Tests run | 8 |
+| Failures | 0 |
+| Errors | 0 |
+| Skipped | 0 |
+| TestNG suite duration | 12.220 s |
+| AV-004 duration | 1.845 s |
+
+### Known limitations and unresolved warnings
+
+- [BD-001](docs/defects/BD-001-flight-selection-data-mismatch.md)
+  remains open. AV-004 does not verify the flight summary.
+- Label verification depends on each label being associated with
+  its input. Field locators and labels depend on BlazeDemo markup.
+- Tab moves focus to the next control. No payment value is entered.
+- Network requests, server-side persistence and confirmation
+  behavior remain outside AV-004.
+- The SLF4J provider and Selenium CDP compatibility warnings
+  were not re-examined in this checkpoint.
+
+### Git checkpoint
+
+| Property | Value |
+|---|---|
+| Implementation commit | `63e970c` |
+| Date | 2026-12-19 |
+| Changes | `PurchasePage.java` modified, `PassengerInformationTest.java` created |
+
+### Engineering lessons and acquired skills
+
+- Verify each locator against its accessible name to detect
+  swapped field mappings before entering data.
+- Use field-specific synthetic values so misplaced data is visible.
+- Read current input values with `getDomProperty("value")`.
+- Verify all values after the last entry and focus change.
+- Expose field identity through enums and records while keeping
+  locators private to the page object.
+- Distinguish an unchanged page from proof of no server request.
