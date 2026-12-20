@@ -2469,3 +2469,50 @@ time of 22.396 s was manually reported.
 - Always end soft assertion blocks with `assertAll()`.
 - Validate the complete value, not a substring.
 - Avoid chronological checks without dates or time zones.
+
+## Checkpoint 015 — December 20, 2026 (Pacific Time)
+
+**AV-007 — Lowest Fare Selection Verification**
+
+**Status:** AV-007 selected the lowest Boston-to-London fare and
+reached the purchase page. All 13 tests passed. The
+implementation was committed in `a9eee07`.
+
+### Implementation and safeguards
+
+`LowestFareTest.java` (86 insertions) adds `verifyLowestFareSelection()`.
+No existing files changed. It requires at least one displayed
+flight and validates every price with the AV-001 dollar format,
+`BigDecimal` parsing and a positive-value check. The minimum is
+computed with `compareTo()` across all displayed flights, before
+any eligibility filtering.
+
+On ties, the first minimum-price flight with a non-blank number
+unique among displayed rows and a visible, enabled button is
+chosen. Otherwise the test fails, listing the lowest-fare rows,
+and never falls back to a pricier flight. `chooseFlightByNumber()`
+selects it; the `/purchase.php` URL and form visibility are verified.
+
+Ties, duplicate numbers, invalid prices and the no-eligible-flight
+failure are implemented safeguards only; the reports do not show
+whether any occurred. Only the successful path was exercised.
+
+### Independently verified execution evidence
+
+The agent inspected `testng-results.xml` and `TEST-TestSuite.xml`
+for the 14:50:09–14:51:56 PT run: 13 passed, 0 failed, 0 skipped,
+Surefire suite duration 107.067 s. AV-007 ran once and passed in
+2.956 s, or 3.411 s with `setUp()` (0.355 s) and `tearDown()`
+(0.100 s). The Maven total of 1 min 56 s was manually reported.
+
+### Performance observation
+
+Durations rose across both demo sites compared with Checkpoint 014's
+20.020 s suite. Examples: one `setUp()` took 14.800 s, AV-003 10.707 s,
+AV-006 12.627 s and `verifyRadioButtonSelection()` 17.974 s. Network
+instability is a possible cause but is unconfirmed. No timeouts changed.
+
+### Coverage limitation
+
+Purchase summary integrity is outside AV-007. BD-001 remains open
+for future AV-009 coverage.
