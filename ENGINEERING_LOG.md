@@ -2516,3 +2516,53 @@ instability is a possible cause but is unconfirmed. No timeouts changed.
 
 Purchase summary integrity is outside AV-007. BD-001 remains open
 for future AV-009 coverage.
+
+## Checkpoint 016 — December 20, 2026 (Pacific Time)
+
+**AV-008 — Passenger Data Modification**
+
+**Status:** AV-008 verified that individual passenger fields can be
+replaced without affecting the others. All 14 tests passed. The
+implementation was committed in `504b7aa`.
+
+### Implementation
+
+Two files changed, with 71 insertions. `PurchasePage.java` adds
+`replacePassengerField(field, value)`, which reuses the private
+`passengerInput()` lookup, clears the existing value, enters the
+new value and presses TAB to trigger focus loss. Existing AV-004
+methods are unchanged. `PassengerDataModificationTest.java` adds
+`verifyPassengerDataModification()`.
+
+After selecting a flight with the AV-004 approach, the test runs
+three stages, each with independently defined expected values:
+
+| Stage | Change | City | Zip Code |
+|---|---|---|---|
+| Initial entry | All five fields entered | `Cambridge` | `02139` |
+| After City change | City only | `Boston` | `02139` |
+| After Zip Code change | Zip Code only | `Boston` | `02108` |
+
+Name `Test Passenger`, Address `100 Example Street` and State `MA`
+stay unchanged. All five fields are asserted at every stage, giving
+15 field-value assertions. Each message includes AV-008, the stage,
+field, expected and actual values. ZIP codes stay strings, keeping
+the leading zero. The purchase form must remain displayed. No
+purchase was submitted.
+
+### Independently verified execution evidence
+
+The agent inspected `testng-results.xml` and `TEST-TestSuite.xml`
+for the 15:23:01–15:24:05 PT run: 14 passed, 0 failures, 0 errors,
+0 skipped, Surefire suite duration 64.204 s. AV-008 ran once and
+passed in 13.548 s. AV-004 also passed, in 3.704 s. The Maven total
+of 1 min 6 s was manually reported. Suite duration fell from 107.067 s
+to 64.204 s despite one more test; the cause is not confirmed.
+
+### Coverage limitations and lessons
+
+- Leftover text or a change to the wrong field fails the exact
+  checks. Values cleared and refilled by page scripts would not
+  be detected. Initial emptiness is not re-checked in AV-008.
+- Verify every field after each change, not only the changed one.
+- Define expected values per stage, independent of UI output.
