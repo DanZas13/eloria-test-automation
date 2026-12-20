@@ -2376,3 +2376,51 @@ under `target/surefire-reports/`. The suite ran from 16:15:53 to
 - Expose field identity through enums and records while keeping
   locators private to the page object.
 - Distinguish an unchanged page from proof of no server request.
+
+## Checkpoint 013 — December 19, 2026 (Pacific Time)
+
+**AV-005 — Data-Driven Multiple Routes Flight Search**
+
+**Status:** AV-005 extended search coverage to three additional
+routes through one parameterized test. All 11 test invocations
+passed. The implementation was committed in `117bb9c`.
+
+### Implementation
+
+`MultipleRoutesTest.java` (51 insertions) extends `BaseTest` and
+reuses `FlightSearchPage` and `FlightResultsPage` without changes.
+A TestNG `@DataProvider` with `parallel = false` supplies the
+routes to `verifyFlightSearchForRoute(departure, destination)`.
+Each invocation receives its own browser session.
+
+For each route, expectations are built from the parameters. The
+test verifies the exact heading `Flights from {departure} to
+{destination}:`, the labels `Departs: {departure}` and `Arrives:
+{destination}`, at least one displayed flight, and at least one
+with a non-empty number and a visible, enabled selection button.
+Failure messages include AV-005 and both cities. No flight is
+selected and no flight data is hardcoded.
+
+### Independently verified execution evidence
+
+The agent inspected `target/surefire-reports/testng-results.xml`.
+The suite ran from 17:02:14 to 17:02:33 PT. Regression grew from
+8 to 11 test invocations: 11 passed, 0 failures, 0 errors and
+0 skipped. The Maven total time of 20.915 s was manually reported.
+
+| AV-005 invocation | Result | Duration |
+|---|---|---:|
+| Boston to New York | PASS | 1.172 s |
+| Mexico City to London | PASS | 1.144 s |
+| Mexico City to New York | PASS | 1.375 s |
+
+Each route ran exactly once with its own setup and cleanup pair.
+A controlled failure was omitted because AV-005 reuses the
+heading and column assertions already proven by AV-001.
+
+### Engineering lessons
+
+- Use a DataProvider to extend coverage without duplicating logic.
+- Build expectations from parameters, not from page output.
+- Name the route in failure messages to isolate failing data.
+- Confirm parameterized invocations individually in TestNG reports.
