@@ -2424,3 +2424,48 @@ heading and column assertions already proven by AV-001.
 - Build expectations from parameters, not from page output.
 - Name the route in failure messages to isolate failing data.
 - Confirm parameterized invocations individually in TestNG reports.
+
+## Checkpoint 014 — December 19, 2026 (Pacific Time)
+
+**AV-006 — Flight Schedule Verification**
+
+**Status:** AV-006 validated departure and arrival time formats
+for every displayed Boston-to-London flight. All 12 tests passed.
+The implementation was committed in `1432146`.
+
+### Implementation
+
+Two files changed, with 51 insertions and 2 deletions.
+
+- `FlightResultsPage.java` adds `departureTime` and `arrivalTime`
+  to the `Flight` record, read from zero-based cells 3 and 4 by the
+  existing safe extraction. A missing cell yields a blank value.
+  `readFlight()` remains the only construction site.
+- `FlightScheduleTest.java` adds `verifyFlightScheduleTimes()`.
+
+A hard assertion requires at least one displayed flight. A
+method-local `SoftAssert` then checks both times in every row and
+calls `assertAll()` after the loop. Null and blank values are
+reported separately. Other values must match the complete trimmed
+pattern `(?:0?[1-9]|1[0-2]):[0-5][0-9] (?:AM|PM)`. Failure messages
+include AV-006, the one-based row, flight number, field and value.
+
+Chronological comparison is excluded because the results page
+provides no dates or time zones.
+
+### Independently verified execution evidence
+
+The agent inspected `target/surefire-reports/testng-results.xml`.
+The suite ran from 17:46:30 to 17:46:50 PT. `verifyFlightScheduleTimes()`
+ran exactly once and passed in 1.486 s. Regression totals were
+12 passed, 0 failures, 0 errors and 0 skipped. The Maven total
+time of 22.396 s was manually reported.
+
+### Engineering lessons
+
+- Extend a page object record when a test needs unexposed data.
+- Use a hard assertion for preconditions and soft assertions to
+  collect failures across rows.
+- Always end soft assertion blocks with `assertAll()`.
+- Validate the complete value, not a substring.
+- Avoid chronological checks without dates or time zones.
