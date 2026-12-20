@@ -23,7 +23,8 @@ public class FlightResultsPage {
     private final By rowCells = By.xpath("./td");
     private final By selectionButton = By.cssSelector("input[type='submit'][value='Choose This Flight']");
 
-    public record Flight(int cellCount, String flightNumber, String airline, String priceText,
+    public record Flight(int cellCount, String flightNumber, String airline, String departureTime,
+                         String arrivalTime, String priceText,
                          boolean selectionButtonVisible, boolean selectionButtonEnabled) {}
 
     public FlightResultsPage(WebDriver driver) {
@@ -95,7 +96,8 @@ public class FlightResultsPage {
         List<WebElement> buttons = row.findElements(selectionButton);
         WebElement button = buttons.isEmpty() ? null : buttons.getFirst();
 
-        return new Flight(cells.size(), cellText(cells, 1), cellText(cells, 2), cellText(cells, 5),
+        return new Flight(cells.size(), cellText(cells, 1), cellText(cells, 2), cellText(cells, 3),
+                cellText(cells, 4), cellText(cells, 5),
                 button != null && button.isDisplayed(), button != null && button.isEnabled());
     }
 
