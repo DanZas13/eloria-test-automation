@@ -2615,3 +2615,52 @@ passed. Summary route in both: `Your flight from TLV to SFO has been reserved.`
 The failed results are the intended outcome: AV-009 succeeded as a defect
 detector. They are still genuine test failures and must not be read as
 passes. The check should pass only once BD-001 is fixed.
+
+## Checkpoint 018 — December 21, 2026 (Pacific Time)
+
+**AV-010 — Flight Search Route Modification**
+
+**Status:** AV-010 verified that route information updates across
+consecutive searches in one browser session. A simulated stale arrival
+header was detected. All 15 tests passed after restoration. Commit
+`2ace430`: 1 new Java file, 50 insertions.
+
+### Implementation
+
+`FlightSearchRouteModificationTest.java` adds
+`verifyFlightSearchRouteModification()`, reusing `FlightSearchPage` and
+`FlightResultsPage` without modification. One browser session runs three
+searches: Boston to London, Boston to New York, then Mexico City to New
+York. This changes the destination first, then the departure. A private
+`searchAndVerify()` helper reopens the search page, selects both cities
+and checks fresh results. Expectations come only from that stage's inputs.
+
+Each stage asserts the exact heading, departure and arrival headers, at
+least one displayed flight and at least one selectable numbered flight:
+15 business assertions in total. Messages include AV-010, stage, route,
+expected and actual values. Hard assertions fail fast, so later stages do
+not run after a failure.
+
+### Controlled stale arrival simulation
+
+The arrival comparison temporarily substituted `Arrives: London` for the
+actual header at stage 2. This was a simulated failure, not an
+application defect; the browser still showed the correct header.
+Previously verified in the 07:01 run: only AV-010 failed, at stage 2,
+expecting `Arrives: New York` and finding `Arrives: London`, in 1.666 s
+(setup 0.389 s, teardown 0.081 s). All browser lifecycle methods passed.
+The original assertion was then restored exactly.
+
+### Execution evidence
+
+| Owner-reported run | Result | Surefire | Maven |
+|---|---|---:|---:|
+| 06:47:46 initial | 15/15 PASS | 30.79 s | 45.952 s |
+| 07:01:43 controlled failure | 14/15 PASS, expected failure | — | 31.194 s |
+| 07:07:06 recovery | 15/15 PASS | 35.08 s | 37.340 s |
+
+Current XML (07:06:31–07:07:06 PT): `testng-results.xml` and
+`TEST-TestSuite.xml` show 15 passed, 0 failures, 0 errors, 0 skipped,
+Surefire 35.076 s. AV-010 ran once and passed in 2.810 s (setup 0.341 s,
+teardown 0.093 s). `FlightSelectionIntegrityCheck` (AV-009) does not
+appear, confirming its exclusion from the regular suite.
