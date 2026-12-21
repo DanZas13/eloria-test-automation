@@ -2566,3 +2566,52 @@ to 64.204 s despite one more test; the cause is not confirmed.
   be detected. Initial emptiness is not re-checked in AV-008.
 - Verify every field after each change, not only the changed one.
 - Define expected values per stage, independent of UI output.
+
+## Checkpoint 017 — December 20, 2026 (Pacific Time)
+
+**AV-009 — Flight Selection Integrity and BD-001 Reproduction**
+
+**Status:** AV-009 detected the BD-001 mismatch as designed. Both
+diagnostic invocations failed. BD-001 is reproduced and remains open.
+Regular regression stayed green. Commit `50b01fe`: 2 files, 109 insertions.
+
+### Implementation and isolation
+
+`PurchasePage.java` adds `getSummaryAirlineText()` and
+`getSummaryFlightNumberText()`, which wait for their labeled paragraphs,
+and `getSummaryRouteText()`, which returns `<route unavailable>` instead
+of waiting. The route is used in diagnostics only; airport mapping stays
+outside the assertions. `FlightSelectionIntegrityCheck.java` (group
+`known-defect`) uses a non-parallel DataProvider for flights 43 and
+9696. It requires exactly one eligible row and captures its `Flight`
+record before `chooseFlightByNumber()`. A `SoftAssert` then compares
+airline, flight number (optional alphabetic prefix) and base fare via
+`BigDecimal.compareTo()`, followed by `assertAll()`.
+
+The class name does not match Surefire's default include patterns, so
+the regular suite excludes it without `pom.xml` changes. It runs
+explicitly through the IntelliJ Maven configuration
+`test -Dtest=FlightSelectionIntegrityCheck`.
+
+### Execution evidence
+
+Owner-reported: regular regression at 17:52:23 PT, 14 passed, 0 failures,
+errors or skips, Surefire 76.40 s, Maven 01:17 min, BUILD SUCCESS. The
+retained `TEST-TestSuite.xml` agrees (14 tests, 76.405 s). Diagnostic run
+at 18:03:14 PT: 2 tests, 2 failures, 0 errors, 0 skipped, Maven 34.172 s,
+BUILD FAILURE.
+
+The agent verified the diagnostic run in `testng-results.xml` and
+`TEST-com.eloria.tests.FlightSelectionIntegrityCheck.xml` (18:02:41–18:03:14 PT,
+suite 32.737 s). Each invocation ran once and failed with `AssertionError`
+from `assertAll()`, reporting three mismatches. All setup and teardown
+passed. Summary route in both: `Your flight from TLV to SFO has been reserved.`
+
+| Flight | Field | Expected (results row) | Actual (summary) | Duration |
+|---|---|---|---|---:|
+| 43 | Airline / Number / Fare | Virgin America / 43 / 472.56 | United / UA954 / 400 | 3.889 s |
+| 9696 | Airline / Number / Fare | Aer Lingus / 9696 / 200.98 | United / UA954 / 400 | 14.217 s |
+
+The failed results are the intended outcome: AV-009 succeeded as a defect
+detector. They are still genuine test failures and must not be read as
+passes. The check should pass only once BD-001 is fixed.
