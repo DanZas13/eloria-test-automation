@@ -2664,3 +2664,54 @@ Current XML (07:06:31–07:07:06 PT): `testng-results.xml` and
 Surefire 35.076 s. AV-010 ran once and passed in 2.810 s (setup 0.341 s,
 teardown 0.093 s). `FlightSelectionIntegrityCheck` (AV-009) does not
 appear, confirming its exclusion from the regular suite.
+
+## Checkpoint 019 — December 21, 2026 (Pacific Time)
+
+**AV-011 — Flight Selection HTTP POST Request Integrity**
+
+**Status:** First Selenium DevTools network verification. AV-011 passed
+for flights 43 and 9696. All 17 tests passed. Commit `65ccf7e`: 1 new
+Java file, 306 insertions. No dependency, Page Object or `pom.xml` changes.
+
+### Implementation
+
+`FlightSelectionRequestIntegrityTest.java` uses a non-parallel DataProvider
+(43, 9696, Boston to London). It captures the uniquely selectable `Flight`
+before clicking; expectations come from the search inputs and that row.
+Network capture uses the generic CDP `Command` and `Event` APIs, without
+version-specific imports. Listeners are registered and `Network.enable`
+is sent just before selection. Only Document POSTs to `/purchase.php` are
+kept, storing request IDs and body data, never headers or cookies.
+
+Matching Document responses are recorded independently and correlated by
+`requestId` afterwards. Synchronized snapshots count every matching POST
+event; the bounded 10 s wait stops on a duplicate or once one request and
+its response are observed, after purchase page readiness. The body comes
+from `postDataEntries`, `postData` or `Network.getRequestPostData`, and is
+decoded as UTF-8 form data. Missing, extra or malformed requests and
+bodies are hard capture failures. `fromPort`, `toPort`, `airline`, `flight`
+and `price` are then soft-asserted as data mismatches; missing or duplicate
+fields are reported per field and prices compare with `BigDecimal.compareTo()`.
+An `AutoCloseable` capture clears listeners, disables Network and
+disconnects the DevTools session; `BaseTest` still owns and quits the driver.
+
+### Execution evidence
+
+Owner-reported: `test-compile` BUILD SUCCESS in 1.699 s (20 source files);
+regression BUILD SUCCESS, Surefire 32.82 s, Maven total 34.267 s.
+Verified in `testng-results.xml` and `TEST-TestSuite.xml` (09:32:50–09:33:23
+PT): 17 passed, 0 failures, 0 errors, 0 skipped, Surefire 32.823 s.
+
+| Flight | setUp | Test | tearDown | Result |
+|---|---:|---:|---:|---|
+| 43 | 373 ms | 1385 ms | 87 ms | PASS |
+| 9696 | 345 ms | 1390 ms | 90 ms | PASS |
+
+### Interpretation and limitations
+
+The browser sent request data matching the selected rows, while AV-009
+showed the returned summary differs. BD-001 remains open; the server-side
+root cause is not confirmed. Requests after the observation window are not
+seen; legitimate redirects would count as duplicates. Capture failure paths
+and duplicate detection were not exercised, and the body extraction path
+used at runtime is unknown.
