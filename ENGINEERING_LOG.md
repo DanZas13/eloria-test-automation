@@ -2715,3 +2715,55 @@ root cause is not confirmed. Requests after the observation window are not
 seen; legitimate redirects would count as duplicates. Capture failure paths
 and duplicate detection were not exercised, and the body extraction path
 used at runtime is unknown.
+
+## Checkpoint 020 — December 21, 2026 (Pacific Time)
+
+**Reusable Purchase Request Capture and AV-012 Same-Airline Flight Selection Integrity**
+
+**Status:** Capture extracted without behavior change; AV-012 passed; its
+controlled failure behaved as predicted. Commits: parent `e5eaba6`,
+refactoring `3f13d05`, AV-012 `be0364b`. BD-001 remains open and unchanged.
+
+### Phase 1 — Behavior-preserving extraction
+
+`PurchaseRequestCapture` (package-private) now holds the AV-011 DevTools
+capture and `decodeForm()`. AV-011 kept both invocations (43, 9696).
+Owner-reported regression at 10:46:32 PT: 17/17 passed, Surefire 39.26 s,
+Maven 41.833 s.
+
+### Phase 2 — AV-012 implementation
+
+`SameAirlineFlightSelectionTest` groups displayed rows by airline in display
+order. The first selectable row is the reference; a later selectable row of
+the same airline with a unique flight number and a different `BigDecimal`
+fare is the target. An invalid first row disqualifies the airline. If no
+airline qualifies, the test fails as "test data unavailable" with a
+per-airline summary. The reused capture checks five POST fields: `fromPort`,
+`toPort`, `airline`, `flight` and `price`. Owner-reported initial regression
+at 12:07:39 PT: 18/18 passed, Surefire 38.75 s, Maven 41.246 s.
+
+### Controlled failure experiment (12:28:56 PT)
+
+On Boston to London (Virgin America), the test temporarily selected reference
+flight 43 (row 1, $472.56) instead of target flight 12 (row 4, $765.32). The
+four predicted soft failures (flight mismatch, flight equals reference, price
+mismatch, price equals reference fare) were aggregated into one failed test.
+XML checked before restoration: 17 passed, 1 failed, 0 errors, 0 skipped;
+Surefire 34.73 s; AV-012 1360 ms; setUp 353 ms and tearDown 92 ms passed.
+Maven 37.398 s is owner-reported. The original line was restored afterwards.
+No new application defect was identified.
+
+### Recovery regression (independently verified current XML)
+
+Owner-reported: 18/18 passed, Surefire 54.57 s, Maven 56.942 s. Verified in
+`testng-results.xml` and `TEST-TestSuite.xml` (15:01:54–15:02:48 PT):
+18 passed, 0 failures, 0 errors, 0 skipped, Surefire 54.572 s.
+
+| Test | Invocation | setUp | Test | tearDown | Result |
+|---|---|---:|---:|---:|---|
+| AV-011 | flight 43 | 340 ms | 2315 ms | 94 ms | PASS |
+| AV-011 | flight 9696 | 366 ms | 1851 ms | 86 ms | PASS |
+| AV-012 | single run | 338 ms | 1775 ms | 83 ms | PASS |
+
+Suite times varied between runs (34.73–54.57 s); the cause was not
+investigated. Only one route and one airline pair were exercised.
