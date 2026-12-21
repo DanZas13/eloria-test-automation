@@ -22,6 +22,7 @@ public class PurchasePage {
     private final By purchaseForm = By.cssSelector("form[action$='/confirmation.php']");
     private final By passengerName = By.id("inputName");
     private final By purchaseButton = By.cssSelector("input[type='submit'][value='Purchase Flight']");
+    private final By summaryRoute = By.xpath("//h2[starts-with(normalize-space(.), 'Your flight from ')]");
     private final Map<PassengerField, By> passengerFields = Map.of(
             PassengerField.NAME, passengerName,
             PassengerField.ADDRESS, By.id("address"),
@@ -117,6 +118,23 @@ public class PurchasePage {
 
     public String getTotalCostText() {
         return displayedAmount("Total Cost:");
+    }
+
+    public String getSummaryRouteText() {
+        return driver.findElements(summaryRoute).stream()
+                .filter(WebElement::isDisplayed)
+                .map(heading -> heading.getText().strip())
+                .filter(text -> !text.isEmpty())
+                .findFirst()
+                .orElse("<route unavailable>");
+    }
+
+    public String getSummaryAirlineText() {
+        return displayedAmount("Airline:");
+    }
+
+    public String getSummaryFlightNumberText() {
+        return displayedAmount("Flight Number:");
     }
 
     private String displayedAmount(String label) {
