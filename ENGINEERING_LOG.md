@@ -2820,3 +2820,62 @@ would not be detected, and the test does not wait for amounts to change.
 If the amounts are fixed when the page loads, the test passes trivially.
 Clearing with `clear()` and an empty string may fire different events than
 manual deletion. Focus checks confirm only that focus left the name field.
+
+## Checkpoint 022 — December 22, 2026 (Pacific Time)
+
+**AV-014 — Combinatorial Passenger Name Input Integrity**
+
+**Status:** AV-014 passed all nine name combinations; its controlled failure
+behaved as predicted. Commits: parent `a62e96d`, implementation `7bb432f`.
+BD-001 remains open and unchanged.
+
+### DOM investigation
+
+Owner-provided browser inspection (not independently verified): the five
+passenger fields are text inputs with no declared `maxlength`, `minlength`,
+`required` or `pattern` constraints. Nothing is assumed about server-side
+validation.
+
+### Implementation
+
+`PassengerNameIntegrityTest.java` uses a non-parallel DataProvider to build
+the full 3x3 Cartesian product of first names (Anne, Anne Marie, Anne-Marie)
+and last names (Smith, Smith Jones, Smith-Jones), first names outermost,
+joined by one ASCII space. The provider rejects anything other than nine
+unique combinations; case IDs run 01–09. Each invocation uses a fresh browser
+session from `BaseTest`, selects a uniquely numbered Boston-to-London flight,
+checks that the purchase form is ready and the name field is visible, enabled
+and editable, enters the name with `replacePassengerField` and checks that the
+field lost focus. The value from `getFieldValue(NAME)` must exactly equal the
+expected name, with no trimming, normalization or case conversion. Failure
+messages show null-safe values and lengths. Page Objects were reused unchanged.
+
+### Execution evidence
+
+Owner-reported initial regression at 10:51:45 PT: 28/28 passed, Surefire
+57.51 s, Maven 01:07 min.
+
+Controlled failure (historical XML, checked before restoration; suite
+11:50:20–11:51:14 PT): a temporary, test-local block replaced hyphens with
+ASCII spaces after the actual value was read. As predicted, cases 03, 06, 07,
+08 and 09 failed with `AssertionError`, and 01, 02, 04 and 05 passed. Six
+characters were replaced across five cases, and expected and actual lengths
+stayed equal (16 or 22). 28 total, 23 passed, 5 failed, 0 errors, 0 skipped;
+Surefire 54.888 s; Maven 57.357 s is owner-reported. The block was removed;
+no application defect was identified.
+
+Recovery regression, independently verified in the current
+`testng-results.xml` and `TEST-TestSuite.xml` (suite 12:04:21–12:05:19 PT;
+owner-reported Maven finish 12:05:20, total 01:02 min): 28 passed,
+0 failures, 0 errors, 0 skipped, Surefire 59.247 s. Cases 01–09 each appear
+once with the approved names. All nine setUp (359–415 ms) and tearDown
+(89–120 ms) methods passed. Calculated from TestNG method durations: combined
+AV-014 test time 16.426 s, average 1825.1 ms, minimum 1558 ms (case 07),
+maximum 2287 ms (case 08).
+
+### Coverage limitations
+
+Only browser-side preservation of the field value is verified. The form is
+not submitted, so server-side persistence and validation are not covered.
+There is no leading/trailing whitespace coverage, and no business length
+boundary has been confirmed.
