@@ -77,6 +77,10 @@ public class PurchasePage {
         return passengerInput(field).getAccessibleName();
     }
 
+    public boolean isFieldFocused(PassengerField field) {
+        return passengerInput(field).equals(driver.switchTo().activeElement());
+    }
+
     public String getFieldValue(PassengerField field) {
         return passengerInput(field).getDomProperty("value");
     }
