@@ -2767,3 +2767,56 @@ Owner-reported: 18/18 passed, Surefire 54.57 s, Maven 56.942 s. Verified in
 
 Suite times varied between runs (34.73–54.57 s); the cause was not
 investigated. Only one route and one airline pair were exercised.
+
+## Checkpoint 021 — December 21, 2026 (Pacific Time)
+
+**AV-013 — Fare Stability During Passenger Name Modification**
+
+**Status:** AV-013 passed; its controlled financial failure behaved as
+predicted. Commits: parent `cd1153f`, implementation `95a163a`. BD-001
+remains open and unchanged.
+
+### Implementation
+
+`PurchasePage.isFieldFocused()` compares a passenger field, located with the
+existing locators, against the browser's active element, with no assertions.
+`FareStabilityTest` selects the first selectable Boston-to-London flight with
+a unique number and checks that the purchase form is ready. A private,
+immutable `FareSnapshot` (base fare, fees and taxes, total cost) captures the
+baseline once, before any passenger data changes; it is never replaced.
+Three stages use `replacePassengerField`: enter "Jon Smith", replace with
+"John Smith", then clear with an empty string. Each stage hard-asserts the
+exact field value and the loss of focus, then re-reads all three amounts.
+The nine financial comparisons use `BigDecimal.compareTo()` in a SoftAssert,
+never record `equals()`. Amounts follow the AV-003 parsing rules. The test
+compares only against its own baseline, so it is independent of BD-001.
+
+### Execution evidence
+
+Owner-reported initial regression at 18:09:07 PT: 19/19 passed, Surefire
+63.80 s, Maven 01:06 min, AV-013 4848 ms.
+
+Controlled failure: a temporary, test-local stage-2 injection added 50.00 to
+the base fare and the total cost. The arithmetic stayed consistent; this was
+not an application defect. XML checked before restoration (18:28:31–18:29:25
+PT; owner-reported 18:29:26): 18 passed, 1 expected failure, 0 errors,
+0 skipped, Surefire 54.918 s, AV-013 5319 ms. There were exactly two
+failures: Price expected 400, found 450.00; Total Cost expected 914.76, found
+964.76. The injection was then removed.
+
+Recovery regression, independently verified in the current
+`testng-results.xml` and `TEST-TestSuite.xml` (18:39:57–18:40:49 PT): 19
+passed, 0 failures, 0 errors, 0 skipped, Surefire 51.743 s. Maven total
+54.081 s is owner-reported.
+
+| Test | Invocation | setUp | Test | tearDown | Result |
+|---|---|---:|---:|---:|---|
+| AV-013 | single run | 420 ms | 2626 ms | 91 ms | PASS |
+
+### Limitations
+
+Amounts are read once after each blur. A delayed asynchronous recalculation
+would not be detected, and the test does not wait for amounts to change.
+If the amounts are fixed when the page loads, the test passes trivially.
+Clearing with `clear()` and an empty string may fire different events than
+manual deletion. Focus checks confirm only that focus left the name field.
