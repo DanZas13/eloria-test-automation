@@ -2879,3 +2879,62 @@ Only browser-side preservation of the field value is verified. The form is
 not submitted, so server-side persistence and validation are not covered.
 There is no leading/trailing whitespace coverage, and no business length
 boundary has been confirmed.
+
+## Checkpoint 023 — December 22, 2026 (Pacific Time)
+
+**AV-015 — International Passenger Name Integrity and Unicode Transformation Verification**
+
+**Status:** AV-015 passed all six Unicode cases; its controlled transformation
+experiment behaved as predicted. Commits: parent `da4033c`, implementation
+`447598c`. BD-001 remains open and unchanged.
+
+### Implementation
+
+`InternationalPassengerNameTest.java` (100 lines) reuses the AV-014 browser
+workflow with a non-parallel DataProvider of six independent cases written
+as `\uXXXX` escapes: precomposed (INT-01) and decomposed (INT-02) accented
+characters, ASCII (INT-03) and typographic (INT-04) apostrophes, Ukrainian
+Cyrillic (INT-05) and Chinese (INT-06). The provider rejects anything other
+than six unique IDs and names. Exact `Objects.equals` is the only pass/fail
+criterion, with no normalization. Failure messages show null-safe UTF-16
+lengths, code point counts and full `U+%04X` sequences; NFC equivalence
+(`java.text.Normalizer`) is reported for information only.
+
+### Execution evidence
+
+Initial regression (historical XML, suite finished 16:05:19 PT): 34/34
+passed, Surefire 127.167 s; Maven 02:09 min is owner-reported.
+
+Controlled Unicode experiment (historical XML, suite finished 16:27:38 PT):
+temporary, test-local transformations ran after pre-injection checks
+confirmed the original browser value. INT-01 simulated diacritic loss (length
+11 to 11, NFC-equivalent false). INT-02 simulated canonical normalization
+(length 12 to 11, U+0065 U+0301 to U+00E9, NFC-equivalent true). Both failed
+only at the original Name mismatch assertion; both pre-injection checks
+passed. 34 total, 32 passed, 2 expected failures, 0 errors, 0 skipped;
+Surefire 108.979 s; Maven 01:51 min is owner-reported. The block was removed;
+no application defect was established.
+
+Recovery regression, independently verified in the current
+`testng-results.xml` and `TEST-TestSuite.xml` (suite 16:39:46–16:41:43 PT;
+owner-reported Maven finish 16:41:44, total 01:59 min): 34 passed,
+0 failures, 0 errors, 0 skipped, Surefire 117.407 s. All six AV-015 and nine
+AV-014 cases passed, each once; INT-01 and INT-02 parameters remain distinct.
+All AV-015 setUp and tearDown methods passed. Calculated from TestNG
+durations: AV-015 tests 20.601 s (average 3433.5 ms), setUp 2.045 s,
+tearDown 0.559 s, full lifecycle 23.205 s.
+
+### Engineering observations
+
+The XML reports keep the original Unicode characters with no replacement
+characters, while the owner-reported Maven console showed garbled output;
+the encoding root cause is unconfirmed. Execution times varied across runs
+(INT-03: 7939, 6511 and 2526 ms; WebForm submission 16.576 s in the recovery
+run); no performance root cause has been established.
+
+### Coverage limitations
+
+Only browser-side input preservation is verified; server persistence and
+rendering are not. Whether Unicode normalization is acceptable depends on
+actual business requirements. In a production environment, exploratory
+coverage depth should be prioritized by business risk and available resources.
