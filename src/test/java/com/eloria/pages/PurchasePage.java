@@ -5,15 +5,19 @@ import org.openqa.selenium.Keys;
 import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.WebElement;
 import org.openqa.selenium.support.ui.ExpectedConditions;
+import org.openqa.selenium.support.ui.Select;
 import org.openqa.selenium.support.ui.WebDriverWait;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 
 public class PurchasePage {
     public enum PassengerField { NAME, ADDRESS, CITY, STATE, ZIP_CODE }
 
     public record PassengerDetails(String name, String address, String city, String state, String zipCode) {}
+
+    public record CardTypeOption(String label, String value, boolean enabled, boolean selected) {}
 
     private final WebDriver driver;
     private final WebElement form;
@@ -23,6 +27,7 @@ public class PurchasePage {
     private final By passengerName = By.id("inputName");
     private final By purchaseButton = By.cssSelector("input[type='submit'][value='Purchase Flight']");
     private final By summaryRoute = By.xpath("//h2[starts-with(normalize-space(.), 'Your flight from ')]");
+    private final By cardType = By.id("cardType");
     private final Map<PassengerField, By> passengerFields = Map.of(
             PassengerField.NAME, passengerName,
             PassengerField.ADDRESS, By.id("address"),
@@ -110,6 +115,40 @@ public class PurchasePage {
 
     private WebElement passengerInput(PassengerField field) {
         return form.findElement(passengerFields.get(field));
+    }
+
+    public boolean isCardTypeVisible() {
+        return form.findElement(cardType).isDisplayed();
+    }
+
+    public boolean isCardTypeEnabled() {
+        return form.findElement(cardType).isEnabled();
+    }
+
+    public boolean isCardTypeMultiple() {
+        return cardTypeSelect().isMultiple();
+    }
+
+    public List<CardTypeOption> getCardTypeOptions() {
+        return cardTypeSelect().getOptions().stream()
+                .map(option -> new CardTypeOption(
+                        option.getText(),
+                        option.getDomProperty("value"),
+                        option.isEnabled(),
+                        option.isSelected()))
+                .toList();
+    }
+
+    public void selectCardTypeByVisibleText(String label) {
+        cardTypeSelect().selectByVisibleText(label);
+    }
+
+    public String getCardTypeValue() {
+        return form.findElement(cardType).getDomProperty("value");
+    }
+
+    private Select cardTypeSelect() {
+        return new Select(form.findElement(cardType));
     }
 
     public String getPriceText() {
