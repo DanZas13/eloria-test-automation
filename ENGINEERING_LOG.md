@@ -3011,3 +3011,85 @@ observed laboratory baseline. AV-016 verifies browser-side selection
 integrity only; payment processing, request submission and server-side
 behavior are not covered. The Card Type accessible label association is
 reserved for a separate investigation; no new defect is registered here.
+
+## Checkpoint 025 — December 23, 2026 (Pacific Time)
+
+**AV-017 — Card Type Accessibility and BD-002 Defect Investigation**
+
+**Status:** AV-017 confirmed two accessibility findings; BD-002 registered
+and open. The regular regression passed 35/35. Owner-reported commits:
+parent `7d661f0`; implementation `06c931f` ("Add AV-017 card type accessible
+name and label association diagnostic check"; `PurchasePage.java` +54, new
+`CardTypeAccessibilityCheck.java` +77); defect documentation `0afc51c`
+("Document BD-002 card type accessible name and label association defect";
+new BD-002 document, +134). Combined: 3 files, 265 insertions, 0 deletions.
+
+### Accessibility investigation
+
+AV-016 verifies functional card selection: options, selected label and DOM
+value. AV-017 verifies how the control is exposed to assistive technology.
+On the purchase page, the visible caption is "Card Type" and its label has
+`for="creditCardType"`, while the dropdown's `id` is `cardType`. The computed
+accessible name is an empty string, and the native `label.control` is not
+the dropdown.
+
+### Implementation and code review
+
+`PurchasePage.getCardTypeLabelDiagnostics()` returns an immutable
+`CardTypeLabelDiagnostics` record and exposes no `WebElement`. The label is
+identified independently of `for` and `label.control`: visible form labels
+are matched by a normalized caption built by a read-only DOM traversal.
+The accessible name comes from Selenium `getAccessibleName()`; the
+association is checked with `label.control === select`. Structural
+preconditions are hard assertions; the accessible name and the association
+are two independent SoftAssert checks followed by `assertAll()`. The `*Check`
+class name keeps AV-017 out of the default Surefire run. There are no Maven
+configuration or dependency changes.
+
+Independent review improvements before the first run: support for nested
+caption text and wrapped controls; exclusion of dropdown option content;
+verification of the actual `select` element type; verification of
+uniqueness and purchase-form membership; and `findElements`-based checks
+that avoid premature lookup failures. Remaining limitation: caption
+extraction includes text in hidden descendants of the label.
+
+### Diagnostic execution — AV-017
+
+Run on December 23 at 17:39:42 PT using `test -Dtest=CardTypeAccessibilityCheck`:
+1 invocation, 1 failure, 0 errors, 0 skipped. All structural preconditions
+passed. One `AssertionError` from `assertAll()` (line 68) contained both
+findings: accessible name expected `Card Type`, found empty; `label.control`
+expected `true`, found `false`. This is a genuine application defect
+finding, and the check keeps its failed status.
+
+Historical TestNG evidence (verified before `testng-results.xml` was replaced
+by the regression): setUp 2.037 s, test 2.711 s, tearDown 0.222 s (lifecycle
+4.970 s, calculated), suite 5.006 s. Retained class-level reports: Surefire
+`<testcase>` 2.713 s and `<testsuite>` 5.277 s; TestNG JUnit-style class
+4.970 s. Maven total 7.718 s is owner-reported.
+
+### BD-002 registration
+
+[BD-002](docs/defects/BD-002-card-type-label-association.md): Open, proposed
+severity Major, proposed priority P2. Relevant criteria: WCAG 2.2 SC 1.3.1,
+2.5.3 and 4.1.2, plus HTML Technique H44. This is not a complete WCAG audit.
+Actual screen reader and label-click behavior were not tested, and no
+application-side correction has been implemented. BD-001 remains open and
+unchanged.
+
+### Final regular regression
+
+Verified in the current `testng-results.xml` and `TEST-TestSuite.xml` (suite
+18:19:46–18:22:11 PT; owner-reported Maven finish 18:22:12, total 02:26 min):
+35 passed, 0 failures, 0 errors, 0 skipped; TestNG 144.773 s, Surefire
+145.181 s. All 34 browser setUp/tearDown pairs passed; `EnvironmentSmokeTest`
+requires no browser. AV-016 passed in 5.459 s (lifecycle 5.909 s,
+calculated). AV-014 (9/9), AV-015 (6/6), AV-011 and AV-012 passed. AV-009 and
+AV-017 are absent from the regular execution.
+
+### Engineering observations
+
+INT-02 passed in 11.256 s, its fourth consecutive success since the earlier
+timeout. Overall test duration does not show time spent waiting for a
+particular element. The original timeout's root cause remains unknown, and
+no timeout or retry changes were introduced.
