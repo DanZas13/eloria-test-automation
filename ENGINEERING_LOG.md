@@ -3093,3 +3093,168 @@ INT-02 passed in 11.256 s, its fourth consecutive success since the earlier
 timeout. Overall test duration does not show time spent waiting for a
 particular element. The original timeout's root cause remains unknown, and
 no timeout or retry changes were introduced.
+
+## Checkpoint 026 — December 24, 2026 (Pacific Time)
+
+**API-001 — REST Assured Integration and Booking API Response and Data
+Integrity Verification**
+
+**Status:** API-001 passed in a dedicated execution; the regular regression
+passed 35/35 without it. No application defect was established.
+
+### Implementation and Git history
+
+Owner-reported commits: parent `bee06f7`; implementation `bf5df37` ("Add
+REST Assured integration and API-001 booking creation and data integrity
+verification"). Owner-reported Git statistics: 2 files changed, 483
+insertions, 0 deletions (`pom.xml` +15, new `BookingIntegrityIT.java` +468).
+The commit exists locally; GitHub publication has not been confirmed.
+
+### Architecture and dependency integration
+
+API-001 is the project's first dedicated REST API test. `pom.xml` adds REST
+Assured 7.0.1 and `json-path-gpath` 7.0.1, both in test scope and sharing a
+`rest-assured.version` property, alongside Java 21, TestNG 7.11.0 and Maven
+Surefire 3.5.4. Owner-reported: the dependency tree was checked and showed
+no version conflicts. The test lives in the new `com.eloria.api` package and
+runs independently of `BaseTest`: `BookingIntegrityIT` initializes no
+Selenium or WebDriver session. The `*IT` class name falls outside Surefire's
+default include patterns, so API-001 runs only through an explicit filter
+(`-Dtest=BookingIntegrityIT`). No Failsafe plugin was added, and the Surefire
+configuration is unchanged.
+
+### API-001 test design
+
+The target is the Restful Booker public practice API
+(`https://restful-booker.herokuapp.com`). The test makes two requests:
+
+| Stage | Request | Verification |
+|---|---|---|
+| 1–2 | `POST /booking` with a synthetic fixture | HTTP 200, JSON media type, JSON object root, positive integer `bookingid`, `booking` object, seven fields |
+| 3–4 | `GET /booking/{id}` with the returned ID | HTTP 200, JSON media type, JSON object root, the same seven fields at root level |
+
+The seven fields are `firstname`, `lastname`, `totalprice`, `depositpaid`,
+`bookingdates.checkin`, `bookingdates.checkout` and `additionalneeds`.
+Expected values are separate constants that duplicate the fixture and never
+come from either response. Each field check requires the exact JSON type,
+distinguishes a missing field from an explicit `null`, and requires
+`YYYY-MM-DD` dates. Non-integer numbers are parsed as `BigDecimal`
+(`NumberReturnType.BIG_DECIMAL`), and `totalprice` is compared with
+`compareTo`, without floating-point conversion.
+
+Status, media type, body, root and ID checks are hard assertions because
+later stages depend on them. The field checks are SoftAssert checks
+followed by one `assertAll()`. A request-specific `RestAssuredConfig`
+(with no global REST Assured state) disables automatic redirects for both
+requests, and both requests ask for JSON responses
+(`Accept: application/json`). The POST request also sends an explicit
+`Content-Type: application/json` without an appended charset. The
+diagnostics are designed not to log complete response bodies or raw
+parser messages. A malformed media type is replaced by a placeholder, and
+unexpected media-type parameters are identified by position only.
+Individual synthetic field values can appear in assertion messages. An
+unexpected third-party exception kept as a failure's cause can still carry
+its original message.
+
+### Independent code review
+
+Corrections made before the first execution:
+
+- **Preserved field failures:** a later hard failure no longer discards soft
+  failures already recorded. Both are reported in one `AssertionError` that
+  keeps the original failure as its cause.
+- **Network exceptions:** checked and unchecked exceptions (for example,
+  `ConnectException`) are reported with the stage where they occurred.
+- **Redirects:** automatic redirects are disabled, so a 3xx response fails
+  the status check instead of being followed silently.
+- **NumberReturnType:** migrated to the common
+  `io.restassured.common.config.NumberReturnType`.
+- **JSON parsing diagnostics:** parse failures report only the chain of
+  exception class names. The direct Groovy exception dependency was removed
+  in favor of catching `RuntimeException`.
+- **Restricted diagnostics:** a received media type is shown only when it is
+  a bare, bounded `type/subtype` token. An unexpected root is reported by
+  JSON type only.
+
+Only the success path and the monetary mismatch path (see the controlled
+experiment below) were exercised by execution. Network failures, redirects,
+non-JSON responses, malformed bodies and the combined hard-plus-soft
+failure report were verified by code review only.
+
+### Execution history
+
+| Run (PT, Dec 24) | Scope | Result | TestNG | Surefire | Maven |
+|---|---|---|---:|---:|---:|
+| 09:52:12 | Post-dependency regression | 35/35 passed | 66.116 s | 66.48 s | 01:08 min |
+| 12:01:05–12:01:06 | First API-001 execution | 1/1 passed | method 913 ms; suite 934 ms | testcase 0.914 s; class 1.177 s | 2.826 s |
+| 12:12:08–12:13:15 | Regression isolation | 35/35 passed | 66.804 s | 67.144 s | 01:08 min |
+| 12:29:51 | Controlled financial failure | 1 intentional failure | method 153 ms; suite 178 ms | testcase 0.156 s; class 0.454 s | — |
+| 12:38:59–12:39:00 | API recovery | 1/1 passed | method 977 ms; suite 1.002 s | testcase 0.977 s; class 1.279 s | 4.795 s |
+| 12:58:58–13:00:08 | Final regular regression | 35/35 passed | 69.283 s | 69.623 s | approx. 01:11 min |
+
+All runs had zero errors and zero skips. The TestNG and Surefire values in
+the first four rows are historical XML evidence, verified before those
+reports were replaced. For the API recovery run, the retained
+`BookingIntegrityIT` class-level reports still support the testcase
+duration (0.977 s), the class duration (1.279 s) and the fork ID
+(`2026-12-24T12-38-58_756-jvmRun1`). Its TestNG method (977 ms) and suite
+(1.002 s) durations are historical only. The final row is verified in the
+current `testng-results.xml` and `TEST-TestSuite.xml`. Maven totals come
+from console output and owner-provided execution summaries: 2.826 s (first
+API-001 execution) and 4.795 s (API recovery) were reported from earlier
+Maven console output. The two 01:08 min totals come from owner-provided
+summaries. The final run's 01:11 min was observed in the current console
+output.
+
+### Controlled failure experiment
+
+A temporary local method, `verifyOneCentPriceMismatchControl()`, first
+validated the original fixture successfully. It then copied it and changed
+only `totalprice` from 475 to 475.01 (a difference of 0.01). The simulated
+value was parsed as `BigDecimal`, and the original monetary validator
+detected the mismatch. `SoftAssert.assertAll()` raised an `AssertionError`
+(line 170 of the temporary version) whose message contained only the
+expected `totalprice` mismatch. The control method made no HTTP requests.
+TestNG reported one ignored method, because the filter excluded the original
+API method. The temporary method was then removed completely, and the
+original implementation was restored, recompiled and passed the recovery
+run. This demonstrated assertion sensitivity; it did not establish an
+application defect.
+
+### Regression isolation and report investigation
+
+Confirmed regular baseline (current XML): 18 classes, 35 invocations
+(AV-005 ×3, AV-011 ×2, AV-014 ×9, AV-015 ×6, `WebFormTest` ×2 and 13 classes
+×1). All 34 browser setUp/tearDown pairs passed; `EnvironmentSmokeTest`
+requires no browser. AV-009 (`FlightSelectionIntegrityCheck`), AV-017
+(`CardTypeAccessibilityCheck`) and API-001 (`BookingIntegrityIT`) were
+excluded. In the final run, AV-015 INT-02 took 2.064 s and AV-016 2.406 s.
+
+An initial assessment incorrectly concluded that `BookingIntegrityIT` took
+part in the final regression. That conclusion rested on a search that
+matched leftover class-level reports from the API recovery run (fork
+`2026-12-24T12-38-58_756-jvmRun1`, timestamp 12:39:00), not the final
+regression (fork `2026-12-24T12-58-58_308-jvmRun1`). The current suite XML
+contains no `BookingIntegrityIT` class, test-method or testcase entries; the
+class appears only as a classpath entry. Both `testng-failed.xml` copies
+still list `verifyOneCentPriceMismatchControl` from the controlled failure,
+although the latest run had no failures.
+
+Lesson: `target/surefire-reports` accumulates class-level reports and
+`testng-failed.xml` across runs, and Surefire does not delete them between
+filtered and unfiltered executions. Execution claims must rest on actual
+execution entries in the current suite reports, matched by fork identifier
+and suite timestamps. CI/CD runs should start from a clean report
+directory (for example, `mvn clean test`) and archive reports per run.
+
+### Observations and limitations
+
+Restful Booker is a shared public environment, so its data and availability
+are outside the project's control. Synthetic bookings were not cleaned up,
+and booking IDs were not recorded. Individual HTTP response times were not
+measured. The test verifies the data at retrieval time only; long-term
+persistence is not established. The SLF4J provider warning and the Chrome
+CDP 159/158 compatibility warning remain. Maven is available through the
+version bundled with IntelliJ IDEA but is not on the system `PATH`. BD-001
+and BD-002 remain open and unchanged, and no new application defect was
+registered.
