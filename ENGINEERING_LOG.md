@@ -2938,3 +2938,76 @@ Only browser-side input preservation is verified; server persistence and
 rendering are not. Whether Unicode normalization is acceptable depends on
 actual business requirements. In a production environment, exploratory
 coverage depth should be prioritized by business risk and available resources.
+
+## Checkpoint 024 — December 23, 2026 (Pacific Time)
+
+**AV-016 — Card Type Selection and Data Integrity Verification**
+
+**Status:** AV-016 passed; its controlled failure behaved as predicted.
+Commits: parent `b54ab43`, implementation `850ce07` ("Add AV-016 card type
+selection and data integrity verification"). Owner-reported Git statistics:
+2 files changed, 148 insertions, 0 deletions (`PurchasePage.java` +39, new
+`CardTypeSelectionTest.java` +109). BD-001 remains open and unchanged.
+
+### Implementation
+
+`PurchasePage` locates `#cardType` within the purchase form and uses Selenium
+`Select`, exposing an immutable `CardTypeOption` record (label, value,
+enabled, selected) but no `WebElement` or `Select` objects. The test keeps
+independent expectations in `Map.of` (Visa → `visa`, American Express →
+`amex`, Diner's Club → `dinersclub`) and hard-asserts the preconditions:
+visible, enabled, single-select, exactly three options, unique labels and
+values, each expected label/value pair exactly once, all options enabled,
+in any order. Four stages follow: initial Visa (no action), American Express,
+Diner's Club and Visa again. After each stage, the test re-reads the
+selection state, requires exactly one selected option with the expected
+label, and compares the select's DOM value with the mapping. `BaseTest` and
+the existing Page Objects were reused; there are no dependency or
+configuration changes.
+
+### Execution history
+
+| Run (PT) | Result | Surefire | Maven | Notes |
+|---|---|---:|---:|---|
+| Dec 22, 18:46:52 | 34 passed, 1 failed | 158.033 s | 02:40 | AV-016 passed (9.249 s); AV-015 INT-02 timed out |
+| Dec 22, 19:02:10 | 35/35 passed | 159.121 s | 02:40 | No source changes; AV-016 3.851 s; INT-02 3.241 s |
+| Dec 23, 15:57:50 | 34 passed, 1 expected failure | 99.960 s | 01:51 | Controlled AV-016 failure |
+| Dec 23, 16:11:30 | 35/35 passed | 118.078 s | 02:00 | Final recovery |
+
+All four runs had zero errors and zero skips. Maven times are
+owner-reported. The first three rows were verified in XML before those
+reports were replaced. In the first run, INT-02 raised a `TimeoutException`
+while waiting for `table.table` in `FlightResultsPage.getDisplayedFlights`,
+before passenger name entry; the root cause is unconfirmed.
+
+### Controlled failure experiment
+
+A temporary block in `verifyStage()` ran at Stage 2 only, after the
+selected-count and label checks passed with American Express selected. A
+pre-injection check confirmed the real DOM value `amex`, and the local value
+was then substituted with `visa`. The original DOM value assertion (line 113
+of the temporary version) failed with an `AssertionError`: expected `amex`,
+actual `visa`, selected label American Express. Stage 1 passed; Stages 3 and
+4 were not reached because of the hard assertion. All other 34 invocations
+passed, and the block was then removed. This demonstrated assertion
+sensitivity; it did not establish an application defect.
+
+### Final recovery evidence (current XML)
+
+Verified in the current `testng-results.xml` and `TEST-TestSuite.xml` (suite
+16:09:32–16:11:30 PT): 35 passed, 0 failures, 0 errors, 0 skipped; TestNG
+117.729 s, Surefire 118.078 s. AV-016 setUp took 399 ms, the test 3384 ms and
+tearDown 91 ms (full lifecycle 3874 ms, calculated). AV-014 (9/9), AV-015
+(6/6), AV-011 (43, 9696) and AV-012 passed, and every browser lifecycle
+method passed. AV-009 (`FlightSelectionIntegrityCheck`) is absent from the
+regular regression.
+
+### Observations and limitations
+
+INT-02 has passed three consecutive runs since its timeout; the cause remains
+unknown. No timeout changes or automatic retries were introduced. The CDP
+159/158 compatibility warning remains unresolved. The card mappings are the
+observed laboratory baseline. AV-016 verifies browser-side selection
+integrity only; payment processing, request submission and server-side
+behavior are not covered. The Card Type accessible label association is
+reserved for a separate investigation; no new defect is registered here.
