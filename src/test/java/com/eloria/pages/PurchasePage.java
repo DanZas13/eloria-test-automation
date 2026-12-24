@@ -1,6 +1,7 @@
 package com.eloria.pages;
 
 import org.openqa.selenium.By;
+import org.openqa.selenium.JavascriptExecutor;
 import org.openqa.selenium.Keys;
 import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.WebElement;
@@ -19,6 +20,11 @@ public class PurchasePage {
 
     public record CardTypeOption(String label, String value, boolean enabled, boolean selected) {}
 
+    public record CardTypeLabelDiagnostics(int dropdownCount, boolean dropdownInForm, String dropdownTagName,
+                                           boolean dropdownVisible, int labelCount, String labelText,
+                                           String labelFor, String dropdownId, String accessibleName,
+                                           boolean labelControlsDropdown) {}
+
     private final WebDriver driver;
     private final WebElement form;
     private final WebDriverWait wait;
@@ -28,6 +34,17 @@ public class PurchasePage {
     private final By purchaseButton = By.cssSelector("input[type='submit'][value='Purchase Flight']");
     private final By summaryRoute = By.xpath("//h2[starts-with(normalize-space(.), 'Your flight from ')]");
     private final By cardType = By.id("cardType");
+    private final By formLabels = By.tagName("label");
+    private final String cardTypeCaption = "Card Type";
+    private static final String LABEL_CAPTION_SCRIPT = """
+            const excluded = ['SELECT', 'OPTION', 'OPTGROUP', 'DATALIST', 'TEXTAREA', 'BUTTON', 'SCRIPT', 'STYLE'];
+            const caption = node => Array.from(node.childNodes).map(child => {
+                if (child.nodeType === Node.TEXT_NODE) return child.nodeValue;
+                if (child.nodeType === Node.ELEMENT_NODE && !excluded.includes(child.tagName)) return caption(child);
+                return '';
+            }).join('');
+            return caption(arguments[0]).replace(/\\s+/g, ' ').trim();
+            """;
     private final Map<PassengerField, By> passengerFields = Map.of(
             PassengerField.NAME, passengerName,
             PassengerField.ADDRESS, By.id("address"),
@@ -149,6 +166,43 @@ public class PurchasePage {
 
     private Select cardTypeSelect() {
         return new Select(form.findElement(cardType));
+    }
+
+    public CardTypeLabelDiagnostics getCardTypeLabelDiagnostics() {
+        JavascriptExecutor js = (JavascriptExecutor) driver;
+        List<WebElement> dropdowns = driver.findElements(cardType);
+        List<WebElement> labels = form.findElements(formLabels).stream()
+                .filter(WebElement::isDisplayed)
+                .filter(label -> cardTypeCaption.equals(js.executeScript(LABEL_CAPTION_SCRIPT, label)))
+                .toList();
+
+        if (dropdowns.size() != 1) {
+            return new CardTypeLabelDiagnostics(dropdowns.size(), false, null, false, labels.size(),
+                    null, null, null, null, false);
+        }
+        WebElement dropdown = dropdowns.getFirst();
+        List<WebElement> formDropdowns = form.findElements(cardType);
+        boolean inForm = formDropdowns.size() == 1 && formDropdowns.getFirst().equals(dropdown);
+        String tagName = dropdown.getTagName().toLowerCase();
+        boolean visible = dropdown.isDisplayed();
+
+        if (labels.size() != 1) {
+            return new CardTypeLabelDiagnostics(1, inForm, tagName, visible, labels.size(),
+                    null, null, dropdown.getDomAttribute("id"), null, false);
+        }
+        WebElement label = labels.getFirst();
+        Object controlsDropdown = js.executeScript("return arguments[0].control === arguments[1];", label, dropdown);
+        return new CardTypeLabelDiagnostics(
+                1,
+                inForm,
+                tagName,
+                visible,
+                1,
+                (String) js.executeScript(LABEL_CAPTION_SCRIPT, label),
+                label.getDomAttribute("for"),
+                dropdown.getDomAttribute("id"),
+                dropdown.getAccessibleName(),
+                Boolean.TRUE.equals(controlsDropdown));
     }
 
     public String getPriceText() {
