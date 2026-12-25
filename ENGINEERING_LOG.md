@@ -3472,3 +3472,308 @@ deleted, and booking IDs were not recorded. Authentication and payment
 processing were not tested, and no claims are made about concurrency or
 long-term persistence. No new application defect was registered. BD-001 and
 BD-002 remain open and unchanged.
+
+## Checkpoint 028 — December 25, 2026 (Pacific Time)
+
+**API-003 — Authenticated Partial Booking Update and Data Integrity
+Verification**
+
+**Status:** API-003 passed live, in its recovery run and in a combined run
+with API-001 and API-002. A controlled experiment confirmed that it detects
+an acknowledged but unpersisted update. The regular regression passed 35/35
+without the API tests. No application defect was established.
+
+### Business risk and objective
+
+A partial update can return a successful response even though the changed
+value was never persisted. It can also unintentionally modify booking fields
+it was not meant to touch. API-001 and API-002 cover creation, retrieval and
+isolation between bookings, but neither changes an existing booking.
+
+API-003 changes exactly one field, `depositpaid`, from true to false. It
+verifies the PATCH response and, separately, a later GET of the same booking,
+both against an independently defined updated state. All six other fields
+must keep their values and JSON types throughout.
+
+### Implementation and Git history
+
+Owner-verified commit sequence: `432fc76` → `a479206` (`432fc76` is the
+parent of `a479206`).
+
+| Commit | Message | Changes |
+|---|---|---|
+| `a479206` | Add API-003 authenticated partial booking update and data integrity verification | `BookingApiSupport.java` 163 insertions, 1 deletion; new `BookingPartialUpdateIT.java` (236 lines) |
+
+Total: 2 files changed, 399 insertions, 1 deletion. Owner-verified: both
+committed Git blob hashes match the reviewed source versions. The one deleted
+line is a corrected comment on the shared request configuration; no existing
+method changed. `BookingFixture.java`, API-001, API-002, `pom.xml` and the
+Surefire configuration are unchanged. GitHub publication has not been
+confirmed.
+
+### Test architecture
+
+Additions to `BookingApiSupport`:
+
+- `requestAuthToken(username, password)`: `POST /auth` with credentials
+  serialized by `groovy.json.JsonOutput`, which comes in transitively, so no
+  dependency was added;
+- `requireAuthToken(context, response)`: requires a JSON object without a
+  `reason` field and a nonblank string `token` made only of RFC 6265
+  cookie-octets (no length limit or other format rule is imposed);
+- `patchBooking(bookingId, token, patchBody)`: sends the token as the
+  `token` cookie of that request only;
+- `requireRedactedJsonObjectResponse(context, response)`: a structural check
+  for the authentication and PATCH responses;
+- the private helpers `isSafeCookieValue`, `isCookieOctet` and
+  `redactedAssertion`, and the private `RedactedRequestFailure` class.
+
+All requests reuse the existing request-specific `RestAssuredConfig`, which
+disables redirects. The tests do not modify REST Assured global settings,
+and they use no shared request specification, no filters and no logging.
+
+`BookingPartialUpdateIT`:
+
+- **Credentials:** read inside the test method from the environment
+  variables `RESTFUL_BOOKER_USERNAME` and `RESTFUL_BOOKER_PASSWORD`, never
+  from system properties or source code. A missing or blank variable is a
+  hard failure before any HTTP request; the message names the variable, not
+  its value.
+- **Token:** a local variable of the test invocation, passed only to
+  `patchBooking`.
+- **Fixtures:** two independent `BookingFixture` instances, using the record
+  unchanged. The original fixture is Lia Eloria, `totalprice` 475,
+  `depositpaid` true, 2027-03-10 to 2027-03-15 and `additionalneeds`
+  `Breakfast-<UUID>`. The updated fixture defines all seven expected values
+  again as literals, with `depositpaid` false. Its `requestBody` is exactly
+  `{"depositpaid":false}`.
+- **Run marker:** one UUID per invocation, generated before any request.
+- **Hard preconditions:** the original `depositpaid` is true and the updated
+  one is false; the six other expected fields are identical, with
+  `totalprice` compared exactly using `BigDecimal.compareTo`; both expected
+  `additionalneeds` values carry the marker; the marker occurs exactly once
+  in the POST body; the POST body requests `depositpaid` true; and the PATCH
+  body is exactly the intended JSON, a single field `depositpaid` with the
+  JSON boolean false.
+
+| Stage | Operation | Verification |
+|---|---|---|
+| 1–2 | `POST /auth` | redacted structure check, no `reason`, cookie-safe nonblank token |
+| 3–4 | `POST /booking` | structure, positive `bookingid`, nested `booking` vs original fixture |
+| 5–6 | `GET /booking/{id}` (baseline) | root object vs original fixture |
+| Gate | `baseline.assertAll()` | PATCH is never sent after any recorded Phase A failure |
+| 7–8 | `PATCH /booking/{id}` with `{"depositpaid":false}` | redacted structure check, root object vs updated fixture |
+| 9–10 | `GET /booking/{id}` (final) | root object vs updated fixture |
+
+Expected `depositpaid` sequence:
+
+| Response | `depositpaid` |
+|---|---|
+| POST | true |
+| Baseline GET | true |
+| PATCH | false |
+| Final GET | false |
+
+Two independent `SoftAssert` instances with separate try/catch boundaries
+divide the flow. Phase A (stages 3–6) uses `baseline`, which is also passed,
+still empty, to the authentication boundary. Phase B (stages 7–10) uses
+`afterUpdate`. Each phase's `assertAll()` sits outside its own try/catch, so
+failures are never reported twice. A later hard failure keeps the soft
+failures already recorded in the same phase.
+
+PATCH addresses only the booking ID created and verified in the same
+invocation. There is no hardcoded ID, no retry and no DELETE. The field
+checks reuse `verifyBookingFields`: exact JSON types, missing versus `null`
+distinguished, `YYYY-MM-DD` dates, and an exact `BigDecimal` comparison for
+`totalprice`.
+
+A successful PATCH response alone is not evidence of persistence. It only
+shows what the server returned for that request. The final GET retrieves the
+stored record separately and must also show `depositpaid` false with the six
+other fields unchanged. Without the baseline gate, a booking stored with
+`depositpaid` false from the start would let the update checks pass
+trivially.
+
+Diagnostic redaction for authentication and authenticated handling:
+
+- `requestAuthToken` and `patchBooking` catch `AssertionError | Exception`
+  and throw a `RedactedRequestFailure` that carries only a fixed description
+  and the exception class names along the cause chain. It has no original
+  message and no cause, and suppression is disabled.
+- `requireRedactedJsonObjectResponse` reports only the context, the numeric
+  status code, a fixed failure category and exception class names.
+- Authentication diagnostics and the structural failure diagnostics of the
+  authenticated PATCH response are redacted in this way. They are designed
+  not to contain credentials, the token, the cookie, the `reason` value or
+  response content.
+- Business-field assertion messages are ordinary diagnostics. As implemented
+  by `verifyBookingFields()`, they can show individual synthetic booking-field
+  values, including in the PATCH field validation, as in API-001 and API-002.
+- Complete response bodies are not intentionally logged. The redaction is a
+  design measure for the identified sensitive paths, not an absolute
+  guarantee against every possible third-party exception or unexpected
+  response value.
+
+### Independent code review
+
+Corrections made before the first execution:
+
+- **Redaction boundary:** `AssertionError` is now caught alongside
+  `Exception` in the sensitive request helpers. Authentication diagnostics no
+  longer copy third-party assertion messages. The PATCH response uses the
+  redacted structural check.
+- **Single body read:** an `asByteArray()` call that relied on assumed
+  response caching was removed. Each body is now read once, through the
+  existing `requireJsonObjectResponse()`.
+- **Cookie length:** an upper bound of 4096 characters, wrongly derived from
+  RFC 6265 section 6.1, was removed. The section 4.1.1 cookie-octet
+  restriction and the nonempty check remain.
+
+### Controlled persistence failure experiment
+
+The five request call sites were temporarily replaced with in-memory REST
+Assured `ResponseBuilder` responses (HTTP 200, `application/json`), and
+credential acquisition was bypassed. The responses were:
+
+- an authentication response with a harmless synthetic token;
+- a POST response with synthetic booking ID 913 and the original booking;
+- a baseline GET with the original booking (`depositpaid` true);
+- a PATCH response with the same full booking, changing only `depositpaid`
+  to false;
+- a final GET that returned the original booking again (`depositpaid`
+  true).
+
+Temporary hard checks confirmed:
+
+- the deposit sequence true, true, false, true;
+- identical non-deposit fields and JSON types;
+- the preserved marker and ID 913;
+- by scanning the source at runtime, that no active live request call or
+  environment read remained.
+
+Fixtures, stage names, validation helpers, the baseline gate, catch
+boundaries and both `SoftAssert` instances were unchanged.
+
+All preceding validations passed, including Stage 8. Exactly one soft
+assertion failed, raised by the original final `afterUpdate.assertAll()` at
+line 188 of the temporary experimental version:
+
+`API-003 [Stage 10 - GET /booking/913 final response]: field 'depositpaid'
+expected false (boolean) but found true (boolean)`
+
+The experiment made no live API requests and read no credentials. All
+temporary changes were then removed. The restored source was verified and
+was recompiled before the recovery run (owner-reported: 32 test sources).
+This was an intentional test-sensitivity experiment, not a defect observed
+in the live application.
+
+### Execution history
+
+| # | Run (PT, Dec 25) | Scope | Result | TestNG | Surefire | Maven |
+|---|---|---|---|---:|---:|---:|
+| 1 | 10:50:52–10:50:54 | First live API-003 execution | 1/1 passed | method 1495 ms; suite 1521 ms | testcase 1.497 s; class 1.758 s | 5.304 s |
+| 2 | 11:53:53 | Controlled persistence failure | 1 intentional failure | method 220 ms; suite 248 ms | testcase 0.223 s; class 0.506 s | 11.337 s |
+| 3 | 12:09:21–12:09:23 | API-003 recovery | 1/1 passed | method 1432 ms; suite 1462 ms | testcase 1.431 s; class 1.702 s | 4.846 s |
+| 4 | 12:16:43–12:16:45 | Combined API regression | 3/3 passed | API-001 875 ms; API-002 393 ms; API-003 487 ms; suite 1778 ms | 2.010 s | 3.631 s |
+| 5 | 12:42:45–12:44:04 | Final regular regression | 35/35 passed | suite 79.035 s | 79.418 s | 01:20 min |
+
+All five runs had zero errors and zero skipped tests. The Surefire fork IDs
+were `10-50-51_186`, `11-53-51_861`, `12-09-21_119`, `12-16-43_440` and
+`12-42-45_110` (each prefixed `2026-12-25T` and suffixed `-jvmRun1`). Maven
+totals for runs 1–4 are owner-reported; run 5's total was observed in its
+console output. Durations are per method or per suite and cannot be split
+into individual HTTP request times.
+
+### Combined API regression
+
+All three scenarios passed in one Surefire fork (`jvmRun1`), in the observed
+order API-001, API-002, API-003. Timestamps are recorded to the second only.
+The method durations add up to 1755 ms, less than the 1778 ms suite
+duration, which is consistent with sequential execution. No interference was
+observed. All static fields are immutable, the tests do not modify REST
+Assured global settings, and the token cookie is sent only by API-003's
+PATCH.
+
+Based on the successful code paths, the run made 11 logical HTTP calls:
+API-001 made 2, API-002 made 4 and API-003 made 5. It created four synthetic
+bookings. There were ten booking response validations of seven fields each
+(API-001 2, API-002 4, API-003 4), giving 70 business-field value
+comparisons. These figures are different from the 3 TestNG test invocations
+and from the total number of assertions, which also include structural,
+identity, precondition and token checks. Network traffic was not
+independently captured.
+
+Compared with the December 24 combined run (2 tests; Surefire 2.930 s;
+Maven 5.101 s), this run included one more test and was shorter at every
+measured level. No cause is attributed.
+
+### Regular regression isolation
+
+The baseline is unchanged: 35 invocations across 18 classes (AV-005 ×3,
+AV-011 ×2, AV-014 ×9, AV-015 ×6, `WebFormTest` ×2 and 13 classes ×1). All 34
+browser setUp/tearDown pairs passed; `EnvironmentSmokeTest` requires no
+browser. API-001, API-002 and API-003 remained excluded, as did AV-009
+(`FlightSelectionIntegrityCheck`) and AV-017 (`CardTypeAccessibilityCheck`).
+AV-011, AV-012, AV-014 (9/9), AV-015 (6/6) and AV-016 passed. AV-015 INT-02
+took 1692 ms.
+
+| Regular regression | TestNG suite | Surefire suite | Maven |
+|---|---:|---:|---:|
+| Checkpoint 027, run 9 | 68.738 s | 69.242 s | 01:10 min |
+| Checkpoint 028, run 5 | 79.035 s | 79.418 s | 01:20 min |
+
+The TestNG suite took 10297 ms longer. The first `BrowserSmokeTest` setUp
+took 10278 ms. These are observations only: the first setUp duration of the
+previous run was not established for this comparison, and the difference is
+not attributed to API-003, which did not take part in either run.
+
+### Report evidence and freshness
+
+- **Current XML:** `testng-results.xml`, `TEST-TestSuite.xml` and the 18
+  regular `junitreports` files belong to run 5 (fork
+  `2026-12-25T12-42-45_110-jvmRun1`).
+- **Retained per-class reports:**
+  - `TEST-com.eloria.api.BookingPartialUpdateIT.xml` and its `.txt` summary
+    are from run 3 (fork `2026-12-25T12-09-21_119-jvmRun1`; testcase 1.431 s,
+    class 1.702 s).
+  - The `junitreports` files for all three API classes are from run 4
+    (12:16:45; 0.875 s, 0.393 s and 0.487 s).
+- **Historical XML, verified before replacement:**
+  - runs 1 and 2;
+  - the original `testng-results.xml` of run 3;
+  - run 4's suite-level reports (`testng-results.xml`,
+    `TEST-TestSuite.xml`), which run 5 replaced.
+- **Owner-reported console output:** the Maven totals of runs 1–4 and the
+  recompilation count.
+
+Both `testng-failed.xml` copies belong to the intentional 11:53 experiment
+and list `BookingPartialUpdateIT.verifyPartialBookingUpdateAndDataIntegrity`.
+TestNG writes these files only for failing runs, so the later passing runs
+left them in place. The restored live method has the same name as the
+experimental one, so rerunning those failure suites would invoke the
+restored live implementation. If the credential environment variables were
+missing or blank, the test would stop before any HTTP request. If the
+preconditions and credential checks passed, the live authentication flow
+would begin. The historical suites would not recreate the controlled
+in-memory experiment.
+
+### Security considerations and limitations
+
+Keyword-based inspections of the run reports found no credentials,
+authentication payloads, tokens, cookie contents or credential properties.
+The actual credential values were not accessed for comparison, so this
+inspection does not prove their absence. With the inspected project
+configuration, the reviewed Surefire reports recorded system properties but
+no environment variables, and nothing in the test code prints credentials or
+the token. This is not a guarantee for every possible Surefire configuration
+or reporting mechanism. This log contains no credentials, tokens, cookie
+contents or authentication payloads.
+
+Restful Booker is a shared public environment. Synthetic bookings are not
+deleted. Live booking IDs were not recorded in the reviewed passing-run
+reports. The synthetic booking ID 913 was used deliberately and recorded in
+the controlled experiment's diagnostic. Individual HTTP response times
+were not recorded. A successful final GET demonstrates persistence at the
+time of retrieval only. The existing SLF4J no-provider warning and the
+Chrome CDP 159/158 compatibility warning remain. No new application defect
+was established. BD-001 and BD-002 remain open and unchanged.
