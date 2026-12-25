@@ -1,5 +1,6 @@
 package com.eloria.api;
 
+import groovy.json.JsonOutput;
 import io.restassured.common.config.NumberReturnType;
 import io.restassured.config.EncoderConfig;
 import io.restassured.config.RedirectConfig;
@@ -14,6 +15,7 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.charset.Charset;
 import java.nio.charset.IllegalCharsetNameException;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -35,7 +37,7 @@ final class BookingApiSupport {
     private static final Pattern MEDIA_TYPE_TOKEN = Pattern.compile("[a-z0-9!#$&^_.+-]{1,64}/[a-z0-9!#$&^_.+-]{1,64}");
 
     /**
-     * Request-specific configuration, applied to both POST and GET:
+     * Request-specific configuration, applied to every request (POST, GET and PATCH):
      * send exactly "Content-Type: application/json" without an added charset, and never follow redirects,
      * so a 3xx response is reported by the status check instead of being followed silently.
      */
@@ -109,6 +111,57 @@ final class BookingApiSupport {
                 .pathParam("id", bookingId)
                 .when()
                 .get("/booking/{id}");
+    }
+
+    /**
+     * POST /auth with the credentials serialized by JsonOutput, so quotes or backslashes in a value cannot break
+     * the JSON. Any failure while building or sending the request surfaces only as a {@link RedactedRequestFailure}:
+     * third-party messages, causes and suppressed exceptions are never kept. The response body is not read here;
+     * it is read once, by {@link #requireRedactedJsonObjectResponse}.
+     */
+    static Response requestAuthToken(String username, String password) {
+        try {
+            Map<String, String> credentials = new LinkedHashMap<>();
+            credentials.put("username", username);
+            credentials.put("password", password);
+            return given()
+                    .config(REQUEST_CONFIG)
+                    .baseUri(BASE_URI)
+                    .contentType(JSON_MEDIA_TYPE)
+                    .accept(JSON_MEDIA_TYPE)
+                    .body(JsonOutput.toJson(credentials))
+                    .when()
+                    .post("/auth");
+        } catch (AssertionError | Exception failure) {
+            // Exception also covers checked I/O exceptions that REST Assured can propagate.
+            throw new RedactedRequestFailure("POST /auth request failed", failure);
+        }
+    }
+
+    /**
+     * PATCH /booking/{id} with the token sent only as the "token" cookie of this request.
+     * The token is re-checked before use; failures are redacted as in {@link #requestAuthToken}, and the
+     * response body is likewise left for {@link #requireRedactedJsonObjectResponse}.
+     */
+    static Response patchBooking(long bookingId, String token, String patchBody) {
+        if (!isSafeCookieValue(token)) {
+            throw new RedactedRequestFailure("PATCH /booking/" + bookingId
+                    + " not sent: the token is not a safe cookie value (value not shown)");
+        }
+        try {
+            return given()
+                    .config(REQUEST_CONFIG)
+                    .baseUri(BASE_URI)
+                    .contentType(JSON_MEDIA_TYPE)
+                    .accept(JSON_MEDIA_TYPE)
+                    .cookie("token", token)
+                    .pathParam("id", bookingId)
+                    .body(patchBody)
+                    .when()
+                    .patch("/booking/{id}");
+        } catch (AssertionError | Exception failure) {
+            throw new RedactedRequestFailure("PATCH /booking/" + bookingId + " request failed", failure);
+        }
     }
 
     // ---- Hard structural checks (prerequisites for later stages) ----
@@ -187,6 +240,60 @@ final class BookingApiSupport {
         Assert.assertTrue(value instanceof Map,
                 context + "field '" + field + "' expected a JSON object but found " + describe(value));
         return (Map<?, ?>) value;
+    }
+
+    /**
+     * Hard structural check for authentication and authenticated (PATCH) responses: the same status, media type,
+     * body and JSON-object checks as {@link #requireJsonObjectResponse}, which performs the single body read.
+     * Failure messages contain only the context, the numeric status code, a fixed failure category and exception
+     * class names; no original message, cause or suppressed exception is kept, and no header or body content is
+     * shown. The status and Content-Type header are read first only to report the failure category.
+     */
+    static Map<?, ?> requireRedactedJsonObjectResponse(String context, Response response) {
+        int statusCode;
+        try {
+            statusCode = response.statusCode();
+        } catch (AssertionError | Exception failure) {
+            throw redactedAssertion(context, "reading the HTTP status failed", failure);
+        }
+        if (statusCode != 200) {
+            throw new AssertionError(context + "HTTP status expected 200 but found " + statusCode);
+        }
+        try {
+            assertJsonMediaType(context, response.contentType());
+        } catch (AssertionError | Exception failure) {
+            throw redactedAssertion(context,
+                    "Content-Type is missing or is not a supported '" + JSON_MEDIA_TYPE + "' media type", failure);
+        }
+        try {
+            return requireJsonObjectResponse(context, response);
+        } catch (AssertionError | Exception failure) {
+            throw redactedAssertion(context,
+                    "the response body could not be read, is empty, or is not a JSON object", failure);
+        }
+    }
+
+    /**
+     * Requires a successful authentication response and returns its token. Restful Booker rejects credentials
+     * with HTTP 200 and a "reason" field, so the status alone is not enough. No message contains the token,
+     * the reason or any body content, and no third-party message or cause is kept.
+     */
+    static String requireAuthToken(String context, Response response) {
+        Map<?, ?> root = requireRedactedJsonObjectResponse(context, response);
+        Assert.assertFalse(root.containsKey("reason"),
+                context + "authentication rejected: field 'reason' is present (value not shown)");
+        Assert.assertTrue(root.containsKey("token"),
+                context + "field 'token' expected a nonblank JSON string but the field is missing");
+        Object value = root.get("token");
+        Assert.assertTrue(value instanceof String,
+                context + "field 'token' expected a nonblank JSON string but found " + jsonType(value));
+        String token = (String) value;
+        Assert.assertFalse(token.isBlank(),
+                context + "field 'token' expected a nonblank JSON string but the string is blank");
+        Assert.assertTrue(isSafeCookieValue(token),
+                context + "field 'token' is not a safe cookie value: expected only RFC 6265 cookie-octet"
+                        + " characters (value not shown)");
+        return token;
     }
 
     // ---- Field-level data integrity checks (shared by POST and GET) ----
@@ -409,6 +516,61 @@ final class BookingApiSupport {
             return !name.isEmpty() && Charset.isSupported(name);
         } catch (IllegalCharsetNameException invalid) {
             return false;
+        }
+    }
+
+    // ---- Authentication token safety ----
+
+    /**
+     * True when the value is nonempty and can be sent unquoted as a cookie value: every character is an
+     * RFC 6265 section 4.1.1 cookie-octet. This excludes control characters, whitespace, '"', ',', ';', '\'
+     * and non-ASCII, so the value cannot break or extend the Cookie header. No length limit or other token
+     * format restriction is imposed: RFC 6265 does not define a maximum cookie value length.
+     */
+    private static boolean isSafeCookieValue(String value) {
+        if (value == null || value.isEmpty()) {
+            return false;
+        }
+        for (int i = 0; i < value.length(); i++) {
+            if (!isCookieOctet(value.charAt(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** cookie-octet = %x21 / %x23-2B / %x2D-3A / %x3C-5B / %x5D-7E (RFC 6265 section 4.1.1). */
+    private static boolean isCookieOctet(char c) {
+        return c == 0x21
+                || (c >= 0x23 && c <= 0x2B)
+                || (c >= 0x2D && c <= 0x3A)
+                || (c >= 0x3C && c <= 0x5B)
+                || (c >= 0x5D && c <= 0x7E);
+    }
+
+    /**
+     * Sanitized failure for authentication and authenticated response processing: context, fixed category and
+     * the exception class names along the original cause chain; no original message, cause or suppressed exception.
+     */
+    private static AssertionError redactedAssertion(String context, String category, Throwable failure) {
+        return new AssertionError(context + category + " (" + exceptionChain(failure)
+                + "; details, exception messages and causes not shown)");
+    }
+
+    /**
+     * Failure of an authentication or authenticated request. It carries the request description and the
+     * exception class names along the original cause chain, but never a third-party message or cause,
+     * and suppression is disabled so no exception can be attached to it later.
+     */
+    private static final class RedactedRequestFailure extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        private RedactedRequestFailure(String message) {
+            super(message, null, false, true);
+        }
+
+        private RedactedRequestFailure(String description, Throwable failure) {
+            this(description + " (" + exceptionChain(failure) + "; exception messages and causes not shown)");
         }
     }
 }
