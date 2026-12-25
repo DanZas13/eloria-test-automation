@@ -3258,3 +3258,217 @@ CDP 159/158 compatibility warning remain. Maven is available through the
 version bundled with IntelliJ IDEA but is not on the system `PATH`. BD-001
 and BD-002 remain open and unchanged, and no new application defect was
 registered.
+
+## Checkpoint 027 — December 24, 2026 (Pacific Time)
+
+**API-002 — Booking Isolation, Shared API Architecture and Controlled
+Financial Integrity Experiments**
+
+**Status:** API-001 was refactored onto a shared support layer, and API-002
+was added. Both pass separately and together. Two controlled experiments
+confirmed that the financial validation detects a one-cent difference and
+swapped booking records. The regular regression passed 35/35 without the API
+tests. No application defect was established.
+
+### Implementation and Git history
+
+Owner-verified commit sequence: `26ace95` → `2a965ef` → `3dca496`
+(`26ace95` is the parent of `2a965ef`, which is the parent of `3dca496`).
+
+| Commit | Message | Changes |
+|---|---|---|
+| `2a965ef` | Extract reusable BookingFixture and BookingApiSupport from API-001 | 3 files, 454 insertions, 409 deletions: new `BookingFixture.java` (19 lines), new `BookingApiSupport.java` (414 lines), `BookingIntegrityIT.java` reduced from 468 to 80 lines |
+| `3dca496` | Add API-002 booking isolation and data integrity verification | new `BookingIsolationIT.java` (203 lines) |
+
+Combined: 4 files changed, 657 insertions, 409 deletions (net growth of 248
+lines). Owner-verified: the working tree was clean after both commits, and
+local `main` was ahead of `origin/main` by 2. GitHub publication has not been
+confirmed.
+
+### Shared API architecture
+
+`BookingFixture` is a package-private record. It holds the literal JSON
+request body and, defined separately, the seven expected field values.
+`BookingApiSupport` is a stateless, package-private `final` class with a
+private constructor and only static methods. It provides:
+
+- the POST and GET requests (request-specific `RestAssuredConfig`, no
+  redirects);
+- the hard structural checks (status, media type, body, JSON object root,
+  positive `bookingid`, nested object);
+- the soft field-level checks, with exact `BigDecimal` monetary comparison;
+- failure aggregation (`withRecordedFieldFailures`).
+
+Each test invocation creates its own `SoftAssert` and passes it in, so no
+assertion state is shared between tests. API-001 keeps its original business
+scenario, fixture, independent expectations, stage labels and validation
+behaviour. No dependencies, Maven configuration or global REST Assured
+configuration were changed.
+
+### API-002 test design
+
+Business risk: creating a second booking could overwrite the first, or
+retrieval by ID could return another booking's data. API-001 can detect an
+incorrect retrieval when the returned data differs from its expected
+fixture. However, it does not create a second booking and therefore cannot
+deliberately exercise the risk of a second creation overwriting the first.
+API-002 explicitly creates that condition and verifies the integrity of both
+records.
+
+There are two synthetic bookings, each with its own literal request body and
+an independent `BookingFixture`. Booking A has `totalprice` 475 and Booking B
+has `totalprice` 575. Both use Lia Eloria, `depositpaid` true,
+2027-03-10 through 2027-03-15, and `additionalneeds` `Breakfast-<UUID>`.
+
+One UUID is generated locally per invocation (`UUID.randomUUID()`), before
+any request, and is shared by both bookings. All six non-price fields are
+therefore identical. The UUID separates this run's bookings from older
+bookings in the shared environment: a retrieval that returns a booking from
+another run fails on `additionalneeds`. `totalprice` is the only field that
+distinguishes A from B.
+
+Hard preconditions run before any request:
+
+- the prices are exactly 475 and 575;
+- the non-price expectations are identical;
+- the marker occurs exactly once in each request body;
+- the request bodies differ only in `totalprice`.
+
+| Stage | Operation | Verification |
+|---|---|---|
+| 1–2 | `POST /booking` (Booking A) | structure, positive ID-A, nested `booking` vs Fixture A |
+| 3–4 | `POST /booking` (Booking B) | structure, positive ID-B, nested `booking` vs Fixture B |
+| 5 | Identity check | both IDs positive and distinct; a collision reports both IDs |
+| 6–7 | `GET /booking/{ID-B}` | root object vs Fixture B |
+| 8–9 | `GET /booking/{ID-A}` | root object vs Fixture A |
+
+There are four response validations, each covering seven expected fields.
+The retrieval order is intentionally reversed, so Booking A is verified
+last, after every other write and read. Expected values never come from a
+server response. Only booking IDs are taken from responses, for addressing
+the GET requests and for the identity check.
+
+Field checks are soft; structural and identity checks are hard. Earlier
+field failures are kept if a later hard failure interrupts the run.
+Messages identify API-002, the booking, the stage and the booking ID when
+known, and they do not log complete bodies. The success path makes exactly
+two POST and two GET requests. There is no authentication, no DELETE, PUT
+or PATCH, and no retry.
+
+### Controlled experiment 1 — API-001 financial sensitivity after refactoring
+
+A temporary method built three in-memory responses with REST Assured
+`ResponseBuilder` (HTTP 200, `application/json`). Their bodies differed from
+`REQUEST_BODY` only in `totalprice`. The method passed them through the
+shared `requireJsonObjectResponse()` and `verifyBookingFields()` with the
+unchanged API-001 fixture.
+
+475 and 475.00 passed. 475.01 produced exactly one intended financial
+mismatch (`field 'totalprice' expected 475 (number) but found 475.01
+(number)`), raised by `assertAll()` at line 164 of the temporary
+`BookingIntegrityIT.java`. The shared validator detected the difference
+using `BigDecimal.compareTo()`. No live booking requests were made.
+
+The temporary method was removed. The restored 80-line source matched the
+pre-experiment source in the independent comparison.
+
+### Controlled experiment 2 — API-002 swapped booking responses
+
+The four HTTP call sites were temporarily replaced with in-memory
+`ResponseBuilder` responses, using synthetic IDs 101 (Booking A) and 202
+(Booking B). Both POST responses were correct. A simulated record store was
+resolved through the IDs extracted by the unchanged POST validation, and it
+deliberately returned Booking B data for ID 101 and Booking A data for
+ID 202. Fixtures, expected values, stage labels and validation logic were
+unchanged.
+
+Stages 1–5 passed. The two GET validations each recorded one mismatch:
+
+- Stage 7, Booking B (`GET /booking/202`): expected 575, found 475.
+- Stage 9, Booking A (`GET /booking/101`): expected 475, found 575.
+
+Exactly two financial soft failures were collected in one `AssertionError`,
+raised by the original final `assertAll()` (line 157 of the temporary
+`BookingIsolationIT.java`). The run had one failed invocation and zero
+errors. No live booking requests were made.
+
+All six temporary blocks were then removed. The restored source was 203
+lines, and its full Git blob (`0cb0465da0a5b966750ac0b0d95e1342ea6ee822`)
+was independently verified before committing.
+
+### Engineering observation — aggregate amounts can hide record-level errors
+
+Derived from experiment 2: the expected aggregate is 475 + 575 = 1050, and
+the swapped aggregate is 575 + 475 = 1050. An aggregate-only financial
+assertion would have passed even though both individual booking amounts
+were wrong. Record-level validation against independent expectations
+detected both mismatches.
+
+In booking and payment systems, charges, refunds and invoices are attached
+to individual records. A correct total therefore does not show that each
+customer's record carries the correct amount. Financial integrity checks
+should compare amounts per record and identifier, not only totals. This is
+an observation about test design; no such defect was found in the
+application.
+
+### Execution history
+
+| # | Run (PT, Dec 24) | Scope | Result | TestNG | Surefire | Maven |
+|---|---|---|---|---:|---:|---:|
+| 1 | 17:03:47–17:03:48 | API-001 post-refactoring | 1/1 passed | method 1041 ms; suite 1065 ms | class 1.300 s | 4.576 s |
+| 2 | 17:19:31 | API-001 controlled financial failure | 1 intentional failure | method 176 ms; suite 203 ms | class 0.430 s | 3.032 s |
+| 3 | 17:29:50–17:29:51 | API-001 recovery | 1/1 passed | method 880 ms; suite 905 ms | class 1.113 s | 4.028 s |
+| 4 | 17:33:47–17:35:46 | Post-refactoring regular regression | 35/35 passed | suite 119.698 s | 120.173 s | 02:02 min |
+| 5 | 18:26:33–18:26:34 | First standalone API-002 execution | 1/1 passed | method 1322 ms; suite 1349 ms | class 1.629 s | 5.629 s |
+| 6 | 18:52:13 | API-002 controlled swap | 1 intentional failure (2 soft failures) | method 281 ms; suite 319 ms | class 0.650 s | 4.078 s |
+| 7 | 19:02:00–19:02:01 | API-002 recovery | 1/1 passed | method 1087 ms; suite 1114 ms | class 1.334 s | 4.440 s |
+| 8 | 19:07:26–19:07:29 | Combined API regression | 2/2 passed | API-001 2102 ms; API-002 428 ms; suite 2.572 s | 2.930 s | 5.101 s |
+| 9 | 19:12:40–19:13:49 | Final regular regression | 35/35 passed | suite 68.738 s | 69.242 s | 01:10 min |
+
+All nine runs had zero errors and zero skipped tests. Run 2 additionally
+reported one ignored method, because the explicit method filter excluded the
+live API-001 method. In run 8, both tests ran sequentially (API-001 first)
+in one reported JVM fork (`2026-12-24T19-07-25_698-jvmRun1`). No
+interference was observed in this execution order. Maven totals come from
+console output.
+
+### Report evidence and freshness
+
+- **Current XML:** `testng-results.xml` and `TEST-TestSuite.xml` belong to
+  run 9 (fork `2026-12-24T19-12-39_851-jvmRun1`, suite 19:12:40–19:13:49).
+- **Retained class-level reports:**
+  - `TEST-com.eloria.api.BookingIntegrityIT.xml` is from run 3 (fork
+    `2026-12-24T17-29-50_370-jvmRun1`).
+  - `TEST-com.eloria.api.BookingIsolationIT.xml` is from run 7 (fork
+    `2026-12-24T19-01-59_955-jvmRun1`).
+  - The `junitreports` files for both API classes are from run 8 (2.102 s
+    and 0.428 s).
+- **Historical XML, verified during this session and since replaced:**
+  - runs 1, 2, 4, 5 and 6;
+  - the original `testng-results.xml` files from runs 3, 7 and 8;
+  - run 8's `TEST-TestSuite.xml`, which was overwritten by run 9 and is no
+    longer available.
+- **Console only:** all Maven totals.
+
+Both `testng-failed.xml` copies are still from the 18:52 controlled swap and
+list `BookingIsolationIT.verifyBookingIsolationAndDataIntegrity`. The
+experiment reused the live method name, so rerunning those historical
+failure suites after restoration would execute the current live
+implementation and send real requests; it would not repeat the experiment.
+Future CI/CD consideration: keep reports separately for each execution, by
+starting from a clean report directory and archiving reports per run.
+
+### Final regular regression and limitations
+
+Run 9 had 18 regular classes and 35 successful invocations, with unchanged
+per-class counts. All 34 browser setUp/tearDown pairs passed. API-001,
+API-002, AV-009 and AV-017 were excluded. AV-011, AV-012, AV-014 (9/9),
+AV-015 (6/6) and AV-016 passed, and INT-02 passed in 1574 ms. The existing
+CDP 159/158 and SLF4J warnings remain. No dependency or timeout changes were
+made.
+
+Restful Booker is a shared public environment. Synthetic bookings are not
+deleted, and booking IDs were not recorded. Authentication and payment
+processing were not tested, and no claims are made about concurrency or
+long-term persistence. No new application defect was registered. BD-001 and
+BD-002 remain open and unchanged.
