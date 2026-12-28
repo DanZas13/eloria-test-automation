@@ -4801,3 +4801,246 @@ test, which reads credentials and sends real HTTP requests.
   compatibility warning remain.
 - No new application defect was registered. BD-001 and BD-002 remain open
   and unchanged.
+
+## Checkpoint 032 — December 28, 2026 (Pacific Time)
+
+**CI-001 — GitHub Actions Integration and Controlled Cloud Failure Verification**
+
+**Status:** The project's first GitHub Actions workflow ran
+`EnvironmentSmokeTest` three times on a GitHub-hosted Ubuntu 24.04 runner.
+The baseline passed. In a controlled experiment, a failure injected on the
+runner failed the job as designed. The recovery run passed. Independent XML
+verification passed in Runs 1 and 3 and was skipped in Run 2. The branch
+`ci/001-smoke` is published; it has not been merged into `main`. No
+application defect was established.
+
+### Objective and risk
+
+Until this checkpoint, every execution recorded in this log ran on the
+local Windows machine. This leaves two risks:
+
+- **Local-only execution:** a build can depend on the local JDK, Maven
+  installation, IDE settings, cached dependencies or files outside Git. It
+  can then pass locally and fail anywhere else. Until now, nothing checked
+  that the committed content builds from a clean checkout.
+- **A successful build without the intended test:** Maven can report
+  success when the intended test was not selected, ran no method or was
+  skipped. A successful exit code does not by itself prove that the
+  intended method executed and passed.
+
+CI-001 addresses the first risk with a clean GitHub-hosted runner. It
+addresses the second with an independent check of the XML reports after
+Maven finishes.
+
+The scope is deliberately limited to `EnvironmentSmokeTest`
+(`verifyBasicCalculation`, which asserts that `2 + 2` equals 4). It needs no
+browser, network service or credentials. The Phase 1 read-only readiness
+assessment found that no Java or Maven change was necessary.
+
+### Implementation and Git history
+
+| Commit | Parent | Role | Changes |
+|---|---|---|---|
+| `7ad34156c5cab272654177a3733f77ca83ed2691` | `5c1c8c7f687b6becb5a138ea4cd8bb8b39cc6564` | original implementation (Run 1) | new `.github/workflows/ci-smoke.yml`, 150 insertions |
+| `4d61823b9d09812b8e264d6dc6eed5699062a89c` | `7ad3415` | controlled failure (Run 2) | `ci-smoke.yml`: 24 insertions, 0 deletions, 150 → 174 lines |
+| `3c9ba158d3a6a8b83f26c17758ff28b1e9b3b168` | `4d61823` | recovery by `git revert` (Run 3) | `ci-smoke.yml`: 24 experimental lines removed, 174 → 150 lines |
+
+The parent `5c1c8c7` is the Checkpoint 031 documentation commit. None of the
+three commits changes `pom.xml`, Java sources, `.gitignore` or this log.
+
+| Setting | Value |
+|---|---|
+| Workflow name | `CI-001 - Environment Smoke Test` |
+| Trigger | `push` to `ci/001-smoke` only; no `main`, `pull_request`, `workflow_dispatch` or schedule trigger |
+| Permissions | `contents: read` |
+| Job | one job, `environment-smoke` |
+| Runner | `ubuntu-24.04` |
+| Timeout | 10 minutes |
+| Checkout | `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1` (v7.0.1), `persist-credentials: false` |
+| Java | `actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880` (v6.3.0), `temurin`, `'21'`, no caching |
+| Environment check | `java -version` and `mvn -version` only |
+| Build | `mvn -B -ntp -Dtest=EnvironmentSmokeTest clean test` |
+| Report check | inline Python 3 with the standard-library `xml.etree.ElementTree` |
+
+Both actions are pinned to full commit SHAs, so moving a version tag cannot
+change the code that runs; the version comments are for the reader.
+Checkout does not keep the token in the runner's Git configuration. Every
+`run` step uses `shell: bash`, which stops at the first nonzero exit. The
+original workflow has no `continue-on-error`, `if:` conditions, retries,
+test-skipping flags, secrets, caches or artifact uploads. A step runs only
+when the previous steps succeeded, so the XML check runs only after a
+successful Maven build.
+
+Maven itself fails on a compilation error and on a failed test. By
+Surefire's default it also fails when the `-Dtest` pattern matches no
+class; this default was not separately exercised in CI.
+
+### Independent XML verification
+
+After Maven succeeds, the final step reads `target/surefire-reports/`.
+Because the build runs `clean` on a fresh runner, it sees only reports
+from the current run.
+
+- **Surefire:** exactly one top-level `TEST-*.xml` (the `junitreports/`
+  subfolder is not searched); root element `<testsuite>`; `tests` 1,
+  `failures` 0, `errors` 0, `skipped` 0; exactly one `<testcase>`, with
+  classname `com.eloria.tests.EnvironmentSmokeTest` and name
+  `verifyBasicCalculation`; no `failure`, `error`, `skipped`, rerun or
+  flaky child element.
+- **TestNG:** `testng-results.xml` exists; root element `<testng-results>`;
+  `total` 1, `passed` 1, `failed` 0, `skipped` 0; exactly one
+  non-configuration `test-method`, read inside its `<class>` element so
+  that the class name is checked; exact class, exact method and status
+  `PASS`.
+
+| Risk | Safeguard |
+|---|---|
+| Missing report | a missing `testng-results.xml`, or no top-level `TEST-*.xml`, fails the step |
+| Malformed report | the XML parse error is reported and fails the step |
+| Missing or invalid count | each required attribute must be present and an integer |
+| Zero execution | `tests` and `total` must be 1, with exactly one test case and one test method |
+| Skipped test | `skipped` must be 0 in both reports; no `<skipped>` child; status must be `PASS` |
+| Hidden failure | `failures`, `errors` and `failed` must be 0; no `failure`, `error`, rerun or flaky child |
+| Wrong method | exact `verifyBasicCalculation` in both reports |
+| Wrong class | exact `com.eloria.tests.EnvironmentSmokeTest` in both reports |
+| Duplicate execution | exactly one top-level `TEST-*.xml`, one `<testcase>` and one non-configuration test method |
+
+The script uses explicit checks without Python `assert`. If it collects
+any errors, it prints the diagnostics and exits with code 1. When both
+reports pass, it prints a short success summary.
+
+### Independent pre-publication verification
+
+Before publication, Lia tested the XML verification logic separately with
+synthetic reports in an isolated environment. All 33 outcomes were as
+expected: 3 valid report sets were accepted and 30 invalid ones were
+rejected. These checks ran only the Python logic against constructed XML.
+They did not involve Maven, reports from a real Surefire or TestNG run, or
+GitHub Actions. The individual cases are not recorded in this entry.
+
+### Cloud execution evidence
+
+All execution evidence below was supplied by Denys through GitHub Actions
+logs, screenshots and Git terminal output, and reviewed by Lia. The raw
+cloud XML reports were not downloaded.
+
+**Run 1 — Baseline (`7ad3415`).** Temurin 21.0.13.1+2 LTS, Apache Maven
+3.10.2, Maven Compiler Plugin 3.16.0 and Surefire 3.5.4. `pom.xml` does not
+declare the compiler plugin, so its version came from Maven's defaults.
+Maven compiled 35 test source files and ran 1 test: 0 failures, 0 errors,
+0 skipped. Maven finished at 06:33:33 PT. XML verification passed, and the
+job succeeded.
+
+**Run 2 — Controlled failure (`4d61823`).** The commit inserted one step
+between the version check and the Maven build. The step runs only when all
+four conditions hold:
+
+- the event is `push`;
+- the ref is `refs/heads/ci/001-smoke`;
+- `github.event.before` equals
+  `7ad34156c5cab272654177a3733f77ca83ed2691`, the previous remote SHA;
+- the head commit message starts with `[CI-001-FAIL] `.
+
+The `github.event.before` condition matches only a push whose previous
+remote tip is the baseline. Ordinary later pushes do not satisfy it.
+
+The step used inline Python and first required exactly one
+`Assert.assertEquals(` and exactly one line that is the original assertion.
+Only then did it change the expected value from 4 to 5 in the runner's
+working copy and read the file back to confirm the change. The tracked
+Java source remained unchanged. The step printed:
+
+```
+CI-001: expected value 4 -> 5 verified on runner
+```
+
+Maven compiled 35 test source files and ran 1 test: 1 failure, 0 errors,
+0 skipped. The failure was:
+
+```
+EnvironmentSmokeTest.verifyBasicCalculation:9
+expected [5] but found [4]
+```
+
+Maven reported BUILD FAILURE at 07:24:02 PT, and the step ended with
+process exit code 1. The XML verification step was skipped, and the job
+failed as expected.
+
+This was a genuine test failure and a successful controlled experiment:
+
+- The injection step ran and confirmed its edit, so the failure was not
+  caused by a skipped or broken injection.
+- All 35 test sources compiled and the test executed, which rules out
+  compilation and dependency-resolution failures.
+- The stack trace shows `java.lang.AssertionError` at
+  `EnvironmentSmokeTest.java:9` in `verifyBasicCalculation`.
+  The message `expected [5] but found [4]` matches the injected change.
+- The run took 23 seconds, far below the 10-minute limit, so it was not a
+  timeout. No infrastructure failure was reported.
+- The failure propagated from TestNG through Surefire, Maven and bash to
+  GitHub Actions: the build failed, the next step was skipped and the job
+  failed.
+
+**Run 3 — Recovery (`3c9ba15`).** A Git revert of `4d61823` removed the 24
+experimental lines, and the injection step was absent. Maven compiled 35
+test source files and ran 1 test: 0 failures, 0 errors, 0 skipped. Maven
+finished at 09:52:06 PT. Surefire and TestNG XML verification passed, and
+the job succeeded.
+
+| | Run 1 — Baseline | Run 2 — Controlled failure | Run 3 — Recovery |
+|---|---|---|---|
+| Commit | `7ad3415` | `4d61823` | `3c9ba15` |
+| Workflow lines | 150 | 174 | 150 |
+| Injection step | absent | ran, 4 → 5 confirmed | absent |
+| Maven finished (PT) | 06:33:33 | 07:24:02 | 09:52:06 |
+| Test sources compiled | 35 | 35 | 35 |
+| Tests / failures / errors / skipped | 1 / 0 / 0 / 0 | 1 / 1 / 0 / 0 | 1 / 0 / 0 / 0 |
+| Surefire method | not recorded | 0.020 s | not recorded |
+| Surefire class | 0.575 s | 0.592 s | 0.407 s |
+| Maven total | 10.566 s | 11.172 s | 9.303 s |
+| Maven workflow step | 12 s | 14 s | 11 s |
+| GitHub Actions job | 20 s | 23 s | 18 s |
+| Maven result | success | BUILD FAILURE, exit code 1 | success |
+| XML verification | passed | skipped | passed |
+| Job result | SUCCESS | FAILED (expected) | SUCCESS |
+
+Only Run 1 includes full Java and Maven version output in the supplied
+logs. All three runs show Maven Compiler Plugin 3.16.0 and Surefire 3.5.4.
+
+### Restoration evidence
+
+The original commit `7ad3415` and the recovery commit `3c9ba15` have the
+same Git tree object, `86fa924bdbd677b79be1836305272bf98e6118f1`. A tree
+object identifies every tracked file and directory. The whole tracked
+project, including all workflow and Java sources, is therefore identical in
+both commits. The revert kept history: the experiment commit `4d61823`
+stays visible and auditable, and no history was rewritten or force-pushed.
+Run 3 passed on exactly the content of Run 1, so the baseline result
+reproduced.
+
+Before this entry was written, the local `.github/workflows/ci-smoke.yml`
+was inspected: it has 150 lines and no injection step.
+
+### Observations and limitations
+
+- A Maven Compiler warning about the dependency state of `target/classes`
+  was observed.
+- The existing SLF4J no-provider warning remains.
+- Neither warning blocked successful execution.
+- No performance improvement is claimed. The timing differences between
+  the three runs are not interpreted.
+- Only `EnvironmentSmokeTest` ran in CI. The UI and API regression suites
+  did not run in CI.
+- The workflow uses no dependency caching and uploads no artifacts.
+- The raw cloud XML reports were not independently downloaded or archived.
+- No repository secrets were introduced.
+- No `pom.xml` or Java changes were committed.
+- This checkpoint omits credentials, tokens and other secrets.
+- No new application defect was established. BD-001 and BD-002 remain open
+  and unchanged.
+
+### Publication status
+
+The CI branch `ci/001-smoke` was published. The remote `main` branch was
+still at `5c1c8c7` in all three publication audits. No merge into `main`
+has been performed.
