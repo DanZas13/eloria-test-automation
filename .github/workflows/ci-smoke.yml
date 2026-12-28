@@ -1,0 +1,150 @@
+name: CI-001 - Environment Smoke Test
+
+on:
+  push:
+    branches:
+      - ci/001-smoke
+
+permissions:
+  contents: read
+
+jobs:
+  environment-smoke:
+    name: Environment smoke test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Temurin JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Verify Java and Maven versions
+        shell: bash
+        run: |
+          java -version
+          mvn -version
+
+      - name: Build and run EnvironmentSmokeTest
+        shell: bash
+        run: mvn -B -ntp -Dtest=EnvironmentSmokeTest clean test
+
+      - name: Verify Surefire and TestNG XML reports
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import glob
+          import os
+          import sys
+          import xml.etree.ElementTree as ET
+
+          REPORT_DIR = "target/surefire-reports"
+          EXPECTED_CLASS = "com.eloria.tests.EnvironmentSmokeTest"
+          EXPECTED_METHOD = "verifyBasicCalculation"
+          errors = []
+
+
+          def parse(path):
+              if not os.path.isfile(path):
+                  errors.append(f"Missing report: {path}")
+                  return None
+              try:
+                  return ET.parse(path).getroot()
+              except ET.ParseError as exc:
+                  errors.append(f"Malformed XML in {path}: {exc}")
+                  return None
+
+
+          def int_attr(element, name, source):
+              value = element.get(name)
+              if value is None:
+                  errors.append(f"{source}: missing attribute '{name}'")
+                  return None
+              try:
+                  return int(value)
+              except ValueError:
+                  errors.append(f"{source}: attribute '{name}' is not an integer: {value!r}")
+                  return None
+
+
+          def expect_counts(element, expected, source):
+              for name, wanted in expected.items():
+                  actual = int_attr(element, name, source)
+                  if actual is not None and actual != wanted:
+                      errors.append(f"{source}: {name}={actual}, expected {wanted}")
+
+
+          # Surefire report
+          surefire_reports = sorted(glob.glob(os.path.join(REPORT_DIR, "TEST-*.xml")))
+          if len(surefire_reports) != 1:
+              errors.append(
+                  f"Expected exactly one top-level TEST-*.xml report in {REPORT_DIR}, "
+                  f"found {len(surefire_reports)}: {[os.path.basename(p) for p in surefire_reports]}"
+              )
+          else:
+              surefire_path = surefire_reports[0]
+              suite = parse(surefire_path)
+              if suite is not None:
+                  source = os.path.basename(surefire_path)
+                  if suite.tag != "testsuite":
+                      errors.append(f"{source}: root element is <{suite.tag}>, expected <testsuite>")
+                  expect_counts(suite, {"tests": 1, "failures": 0, "errors": 0, "skipped": 0}, source)
+                  testcases = list(suite.iter("testcase"))
+                  if len(testcases) != 1:
+                      errors.append(f"{source}: found {len(testcases)} testcase elements, expected 1")
+                  for case in testcases:
+                      classname = case.get("classname")
+                      name = case.get("name")
+                      if classname != EXPECTED_CLASS:
+                          errors.append(f"{source}: testcase classname={classname!r}, expected {EXPECTED_CLASS!r}")
+                      if name != EXPECTED_METHOD:
+                          errors.append(f"{source}: testcase name={name!r}, expected {EXPECTED_METHOD!r}")
+                      for child in case:
+                          if child.tag in ("failure", "error", "skipped",
+                                           "rerunFailure", "rerunError",
+                                           "flakyFailure", "flakyError"):
+                              errors.append(f"{source}: testcase {name!r} has a <{child.tag}> element")
+
+          # TestNG report
+          testng_path = os.path.join(REPORT_DIR, "testng-results.xml")
+          results = parse(testng_path)
+          if results is not None:
+              source = "testng-results.xml"
+              if results.tag != "testng-results":
+                  errors.append(f"{source}: root element is <{results.tag}>, expected <testng-results>")
+              expect_counts(results, {"total": 1, "passed": 1, "failed": 0, "skipped": 0}, source)
+              test_methods = []
+              for test_class in results.iter("class"):
+                  for method in test_class.iter("test-method"):
+                      if method.get("is-config") != "true":
+                          test_methods.append((test_class.get("name"), method))
+              if len(test_methods) != 1:
+                  errors.append(f"{source}: found {len(test_methods)} non-configuration test methods, expected 1")
+              for class_name, method in test_methods:
+                  method_name = method.get("name")
+                  status = method.get("status")
+                  if class_name != EXPECTED_CLASS:
+                      errors.append(f"{source}: class name={class_name!r}, expected {EXPECTED_CLASS!r}")
+                  if method_name != EXPECTED_METHOD:
+                      errors.append(f"{source}: method name={method_name!r}, expected {EXPECTED_METHOD!r}")
+                  if status != "PASS":
+                      errors.append(f"{source}: method {method_name!r} status={status!r}, expected 'PASS'")
+
+          if errors:
+              print("XML report verification FAILED:", file=sys.stderr)
+              for message in errors:
+                  print(f"  - {message}", file=sys.stderr)
+              sys.exit(1)
+
+          print("XML report verification PASSED")
+          print(f"  Surefire: {os.path.basename(surefire_reports[0])} - tests=1, failures=0, errors=0, skipped=0")
+          print("  TestNG:   testng-results.xml - total=1, passed=1, failed=0, skipped=0")
+          print(f"  Executed: {EXPECTED_CLASS}.{EXPECTED_METHOD} - PASS")
+          PY
