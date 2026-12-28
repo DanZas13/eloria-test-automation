@@ -114,6 +114,21 @@ final class BookingApiSupport {
     }
 
     /**
+     * Unauthenticated GET /booking filtered by both names. REST Assured adds and encodes the two query
+     * parameters; no query string is built by hand, and no cookie or token is sent.
+     */
+    static Response searchBookings(String firstname, String lastname) {
+        return given()
+                .config(REQUEST_CONFIG)
+                .baseUri(BASE_URI)
+                .accept(JSON_MEDIA_TYPE)
+                .queryParam("firstname", firstname)
+                .queryParam("lastname", lastname)
+                .when()
+                .get("/booking");
+    }
+
+    /**
      * POST /auth with the credentials serialized by JsonOutput, so quotes or backslashes in a value cannot break
      * the JSON. Any failure while building or sending the request surfaces only as a {@link RedactedRequestFailure}:
      * third-party messages, causes and suppressed exceptions are never kept. The response body is not read here;
@@ -167,6 +182,52 @@ final class BookingApiSupport {
     // ---- Hard structural checks (prerequisites for later stages) ----
 
     static Map<?, ?> requireJsonObjectResponse(String context, Response response) {
+        Object root = requireJsonRoot(context, response, "a JSON object");
+        Assert.assertTrue(root instanceof Map,
+                context + "response root expected a JSON object but found " + jsonType(root));
+        return (Map<?, ?>) root;
+    }
+
+    /**
+     * Hard structural check for a search response: the same status, media type, single body read and parsing
+     * as {@link #requireJsonObjectResponse}, then a JSON array root. An empty array is valid; an HTTP error,
+     * an empty body, malformed JSON, JSON null or any other root type fails, so it is never taken as no results.
+     */
+    static List<?> requireJsonArrayResponse(String context, Response response) {
+        Object root = requireJsonRoot(context, response, "a JSON array");
+        Assert.assertTrue(root instanceof List,
+                context + "response root expected a JSON array but found " + jsonType(root));
+        return (List<?>) root;
+    }
+
+    /**
+     * Counts the elements whose bookingid equals the target, after validating every element: each must be a
+     * JSON object with a positive integer bookingid, checked by {@link #requirePositiveBookingId}. No element is
+     * skipped and the loop never stops early, so a duplicate target ID is reflected in the count. Order, extra
+     * fields and other valid booking IDs are allowed. Diagnostics name the element position (1-based) and the
+     * array size, never the array contents.
+     */
+    static int countBookingIdOccurrences(String context, List<?> results, long targetId) {
+        int size = results.size();
+        int occurrences = 0;
+        for (int i = 0; i < size; i++) {
+            Object element = results.get(i);
+            String elementContext = context + "search result element " + (i + 1) + " of " + size + ": ";
+            Assert.assertTrue(element instanceof Map,
+                    elementContext + "expected a JSON object but found " + jsonType(element));
+            long bookingId = requirePositiveBookingId(elementContext, (Map<?, ?>) element, true);
+            if (bookingId == targetId) {
+                occurrences++;
+            }
+        }
+        return occurrences;
+    }
+
+    /**
+     * Common structural checks, in this order: HTTP status 200, JSON media type, exactly one body read,
+     * a nonblank body, then parsing with {@link #PARSE_CONFIG}. Returns the parsed root without checking its type.
+     */
+    private static Object requireJsonRoot(String context, Response response, String expectedRoot) {
         Assert.assertEquals(response.statusCode(), 200,
                 context + "HTTP status expected 200 but found " + response.statusCode());
         assertJsonMediaType(context, response.contentType());
@@ -179,19 +240,15 @@ final class BookingApiSupport {
                     + readFailure.getClass().getName() + ")", readFailure);
         }
         Assert.assertTrue(body != null && !body.isBlank(),
-                context + "response body expected a JSON object but the body is empty");
+                context + "response body expected " + expectedRoot + " but the body is empty");
 
-        Object root;
         try {
-            root = JsonPath.from(body).using(PARSE_CONFIG).get("$");
+            return JsonPath.from(body).using(PARSE_CONFIG).get("$");
         } catch (RuntimeException parseFailure) {
             // Parser messages can quote body fragments, so only exception types are reported, not messages or causes.
             throw new AssertionError(context + "parsing and evaluating the JSON response root failed ("
                     + exceptionChain(parseFailure) + ")");
         }
-        Assert.assertTrue(root instanceof Map,
-                context + "response root expected a JSON object but found " + jsonType(root));
-        return (Map<?, ?>) root;
     }
 
     private static void assertJsonMediaType(String context, String contentType) {
@@ -222,14 +279,19 @@ final class BookingApiSupport {
     }
 
     static long requirePositiveBookingId(String context, Map<?, ?> root) {
+        return requirePositiveBookingId(context, root, false);
+    }
+
+    private static long requirePositiveBookingId(String context, Map<?, ?> root, boolean hideValue) {
         Assert.assertTrue(root.containsKey("bookingid"),
                 context + "field 'bookingid' expected a positive JSON integer but the field is missing");
         Object value = root.get("bookingid");
         Long bookingId = exactLong(value);
+        String actual = hideValue ? jsonType(value) + " (value not shown)" : describe(value);
         Assert.assertNotNull(bookingId,
-                context + "field 'bookingid' expected a positive JSON integer but found " + describe(value));
+                context + "field 'bookingid' expected a positive JSON integer but found " + actual);
         Assert.assertTrue(bookingId > 0,
-                context + "field 'bookingid' expected a positive JSON integer but found " + describe(value));
+                context + "field 'bookingid' expected a positive JSON integer but found " + actual);
         return bookingId;
     }
 
