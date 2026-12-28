@@ -4370,3 +4370,434 @@ been removed.
   compatibility warning remain.
 - No new application defect was registered. BD-001 and BD-002 remain open
   and unchanged.
+
+## Checkpoint 031 — December 27, 2026 (Pacific Time)
+
+**API-006 — Booking Search Consistency Verification after a Last-Name Update**
+
+**Status:** API-006 passed its first live run, its recovery run and the
+combined run with API-001 through API-005. In a controlled experiment, a
+simulated old-name search still returned the booking after a correct
+last-name update; the test detected it at Stage 18. The regular regression
+passed 35/35 without the API tests. No application defect was established.
+
+### Implementation and Git history
+
+| Commit | Message | Changes |
+|---|---|---|
+| `b7f605f1d22da57fc6dee3380374fc6ce63605d7` | Add API-006 booking search consistency verification after a last-name update | new `src/test/java/com/eloria/api/BookingSearchConsistencyIT.java`; modified `src/test/java/com/eloria/api/BookingApiSupport.java` |
+
+The parent is `abfcc1a49831851d53b4865b571e88f95f7a7b28`, the Checkpoint 030
+documentation commit. The commit changed 2 files: 397 insertions and 8
+deletions, a net increase of 389 lines.
+
+| File | Insertions | Deletions | Approved lines | Bytes | Git blob |
+|---|---:|---:|---:|---:|---|
+| `BookingApiSupport.java` | 70 | 8 | 638 | 30133 | `593f0bd98b42a01d24ddc5c6888a707eecd291cd` |
+| `BookingSearchConsistencyIT.java` | 327 | 0 | 327 | 19163 | `f2b0dddc479e4c750bd89a6693cc38522aa8372c` |
+
+Denys and Lia independently verified the approved source identities and
+SHA-256 values before the commit, and the commit afterwards.
+`BookingFixture.java`, API-001 to API-005, `pom.xml` and the Surefire
+configuration are not part of the commit. No dependency was added. GitHub
+publication is not recorded in this entry.
+
+### Business risk and test design
+
+In this scenario, a passenger's last name is corrected from Elroia to
+Eloria. A direct lookup may show the corrected name while a search under
+the old name still returns the same booking. A stale search index is one
+possible explanation. The test observes the API responses and makes no
+assumption about how the service implements search.
+
+Each check answers a separate question.
+
+| Observation | Evidence | What remains unknown |
+|---|---|---|
+| PATCH acknowledged | HTTP 200 and the expected updated fields | what a later read will return |
+| Corrected name visible by ID | direct `GET /booking/{id}` | whether search reflects the change |
+| Found under the new name | target ID occurs once for Eloria | whether Elroia also returns it |
+| Absent under the old name | target ID occurs zero times for Elroia | whether later searches will agree |
+
+A test that checks only the positive lookup under the new name still passes
+when the booking is findable under both names. API-006 therefore searches
+under both names before and after the update and expects the counts to be
+reversed.
+
+`BookingSearchConsistencyIT` creates one synthetic booking and corrects only
+its last name. Two expected states are defined independently, as literal
+`BookingFixture` instances: State 1 with lastname Elroia and State 2 with
+lastname Eloria. The six other business fields are identical in both
+states: firstname `Lia-<UUID>`, `totalprice` 475, `depositpaid` true,
+2027-03-10 to 2027-03-15, and `additionalneeds` `Breakfast-<UUID>`. One
+UUID run marker is generated before any request. The marked firstname
+helps distinguish this run when the service applies the firstname filter.
+
+- **Independent expectations:** no expected value is derived from a server
+  response; only the booking ID and the token are taken from the server.
+  All seven business fields are compared with exact JSON types through
+  `BookingApiSupport.verifyBookingFields`.
+- **Hard fixture preconditions before any request:** the two intended last
+  names, different and neither containing the other in any letter case;
+  only lastname changing between the states; the run marker in firstname
+  and `additionalneeds` of both states; a creation body requesting Elroia,
+  never Eloria, with the marker exactly twice in its intended places; and
+  the approved single-field PATCH. The test checks the exact request text
+  and verifies that the only field is `lastname` with the JSON string value
+  `Eloria`. It also excludes the run marker and all other business fields.
+  The precondition messages omit the request body.
+- **Credentials and token:** handled as in API-003 to API-005. Both
+  environment variables are read inside the test method, a missing or
+  blank value fails before any HTTP request, and the token stays local and
+  is sent only with the PATCH.
+- **Searches:** `GET /booking` with both `firstname` and `lastname`
+  supplied explicitly as query parameters, without a cookie or token.
+- **Search-result checks:** the response must be HTTP 200 JSON with an
+  array root. An empty array is valid. Each element must be an object with
+  a positive integer `bookingid`. Finding the target never ends the scan.
+  An invalid element fails immediately. The test counts every occurrence
+  of the target ID to detect duplicates. Other valid IDs and their order
+  do not affect the count.
+- **Two `SoftAssert` instances:** `baseline` and `afterUpdate`. Structural
+  problems (status, media type, body, JSON root, booking ID, array element)
+  are hard failures; field mismatches and membership counts are soft. A
+  hard failure inside a try/catch boundary is rethrown together with the
+  failures already recorded in that phase.
+
+| Stage | Operation | Verified against |
+|---|---|---|
+| 1–2 | `POST /auth` | redacted structure check, token rules |
+| 3–4 | `POST /booking` | State 1; positive booking ID |
+| 5–6 | `GET` baseline | State 1 |
+| 7–8 | search firstname + Elroia | booking found exactly once |
+| 9–10 | search firstname + Eloria | booking not found |
+| Gate | `baseline.assertAll()` (line 148) | PATCH never sent after a baseline failure |
+| 11–12 | `PATCH` (only `lastname`, to Eloria) | State 2 (redacted structure check) |
+| 13–14 | `GET` updated | State 2 |
+| 15–16 | search firstname + Eloria | booking found exactly once |
+| 17–18 | search firstname + Elroia | booking not found |
+| Final | `afterUpdate.assertAll()` (line 179) | reports accumulated soft failures if Stages 11–18 complete without a hard failure |
+
+The expected membership sequence at Stages 8, 10, 16 and 18 is 1/0/1/0.
+Calculated from the successful code path: 9 logical HTTP calls, 4 booking
+response validations, 28 business-field comparisons (4 × 7) and 4
+membership comparisons.
+
+### Shared infrastructure changes
+
+`BookingApiSupport` gained the search support while keeping the existing
+behavior:
+
+- **`searchBookings(firstname, lastname)`:** unauthenticated
+  `GET /booking` with the same request configuration as the other
+  requests. REST Assured adds and encodes both query parameters; no query
+  string is built by hand.
+- **`requireJsonRoot`:** the status, media-type, single body read,
+  nonblank-body and parsing checks of `requireJsonObjectResponse` were
+  extracted into one private method. `requireJsonObjectResponse` calls it
+  and then requires an object root. The order of checks and the messages
+  are unchanged, and `requireRedactedJsonObjectResponse` still delegates
+  to it. A failure stack trace now contains additional frames.
+- **`requireJsonArrayResponse`:** the same common checks, then an array
+  root. An HTTP error, an empty body, malformed JSON, JSON null or any
+  other root type fails and is never taken as "no results".
+- **`countBookingIdOccurrences`:** validates every element and counts the
+  target ID. Diagnostics name the element position and the array size,
+  never the array contents.
+- **`requirePositiveBookingId`:** the existing two-argument method keeps
+  its signature and messages and delegates to a new private overload with
+  a `hideValue` flag. Only search-result elements use the hidden form.
+
+An independent review correction ensured that a rejected search-result
+`bookingid` is never included in a diagnostic message. Search results can
+contain arbitrary values written by other clients of the shared service,
+so the message reports only the JSON type, followed by "(value not shown)".
+Creation responses keep the existing message.
+
+A booking ID must still be a positive JSON integer that fits in a `long`.
+The validator accepts `Integer`, `Long`, `BigInteger` and `BigDecimal` with
+scale 0. It rejects binary floating-point values. For example,
+`new BigDecimal("9.13E2").scale() == 0`, so
+such a `BigDecimal` would be accepted as 913. How REST Assured actually
+parses alternative numeric spellings in a response was not established.
+
+### Compilation and execution history
+
+| Step | Scope | Result | Maven |
+|---|---|---|---:|
+| Compilation 1 | Offline `test-compile` of the original | BUILD SUCCESS, 35 test sources, Java target 21 | 9.930 s |
+| Compilation 2 | Offline `test-compile` of the experiment | BUILD SUCCESS, 35 test sources, Java target 21 | 10.805 s |
+
+For the experimental compilation, the main class and the three
+simulation-related nested class files were verified. The compilations
+executed no tests.
+
+| # | Completed (PT, Dec 27) | Scope | Result | TestNG | Surefire | Maven |
+|---|---|---|---|---:|---:|---:|
+| 1 | 15:50:14 | First live API-006 execution | 1/1 passed | method 1855 ms; suite 1880 ms | testcase 1.855 s; class 2.116 s | 5.965 s |
+| 2 | 16:24:46 | Controlled in-memory failure | 1 expected failure | method 194 ms; suite 221 ms | testcase 0.196 s; class 0.463 s | 4.306 s |
+| 3 | 16:42:19 | Restored API-006 recovery | 1/1 passed | method 1730 ms; suite 1756 ms | testcase 1.730 s; class 1.979 s | 3.606 s |
+| 4 | 16:50:47 | Combined API regression | 6/6 passed | suite 4299 ms | suite 4.537 s | 6.219 s |
+| 5 | 17:03:49 | Regular regression | 35/35 passed | suite 109204 ms | suite 109.581 s | 01:50 min |
+
+All test runs had zero errors and zero skipped tests. The Surefire fork IDs
+were `15-50-10_150`, `16-24-44_341`, `16-42-16_581`, `16-50-42_074` and
+`17-01-59_463` (each prefixed `2026-12-27T` and suffixed `-jvmRun1`).
+Completion times, Maven totals and the compilation records are
+owner-reported; the TestNG and Surefire figures were verified in the XML
+reports.
+
+### Controlled failure experiment
+
+The temporary experimental source had 638 lines. Sixteen marked temporary
+block pairs (T1a, T1b and T2–T15) replaced both credential reads and all
+nine live call sites. Eleven original lines were kept verbatim in
+`// ORIGINAL:` comments for restoration. A private, invocation-local
+simulation served nine planned exchanges strictly in order as in-memory
+REST Assured `ResponseBuilder` responses (HTTP 200, `application/json;
+charset=utf-8`). It used synthetic local credentials, a harmless synthetic
+token and the synthetic booking ID 913, and kept the per-invocation run
+marker. No real credential was read and no live request path remained.
+The response bodies were independent literals, not derived from the
+fixtures, request bodies or validators. The original fixtures,
+preconditions, validators, expected counts, stage labels, gate,
+`SoftAssert` instances and failure aggregation were unchanged.
+
+| Exchange | Simulated operation | Response |
+|---|---|---|
+| 1 | `POST /auth` | synthetic token |
+| 2 | `POST /booking` | ID 913, State 1 booking |
+| 3 | baseline `GET` | State 1 |
+| 4 | Stage 8 search (Elroia) | IDs [101, 913] |
+| 5 | Stage 10 search (Eloria) | IDs [202] |
+| 6 | `PATCH` | State 2 |
+| 7 | updated `GET` | State 2 |
+| 8 | Stage 16 search (Eloria) | IDs [913, 202] |
+| 9 | Stage 18 search (Elroia) | IDs **[101, 913]** |
+
+The only injected fault was the retention of booking 913 in the final
+old-name search; a healthy response would have contained only 101. The
+same injected state left the booking discoverable under both names after
+the update. Expected membership was 1/0/1/0; simulated membership was
+1/0/1/1.
+
+Temporary safeguards, reported with the prefix "TEMPORARY simulation
+safeguard", checked the operation order, booking ID 913 for both GETs and
+the PATCH, the synthetic credentials and token, the creation and PATCH
+request bodies, the firstname and lastname of all four searches, the
+synthetic data and the consumption of every exchange exactly once. The
+final consumption check, at experimental line 230, ran before the original
+`afterUpdate.assertAll()` so that it was reached despite the expected
+Stage 18 soft failure.
+
+Exactly one mismatch was reported, raised by the original
+`afterUpdate.assertAll()` at line 232 of the experimental source:
+
+`API-006 [Stage 18 - GET /booking original-name search after update
+response]: booking 913 expected 0 occurrences but found 1`
+
+**Direct XML evidence:** one `java.lang.AssertionError` from
+`SoftAssert.assertAll` at that line, containing one message, with no
+hard-failure wrapper, no cause, no safeguard failure, no configuration
+failure, no error and no skipped test. **Code-based inference:** line 232
+can only be reached after the baseline gate at experimental line 186
+passed, the Stage 11–18 try block completed and the consumption safeguard
+passed. All 28 business-field comparisons therefore matched, all seven
+search-result elements passed the structural checks and all nine
+exchanges were consumed. The XML contains no per-stage trace.
+
+The experiment demonstrated sensitivity to the injected fault; it did not
+establish an application defect.
+
+### Restoration and recovery
+
+Before the experiment, Lia independently reconstructed the original source
+in memory and verified exact byte equality with the approved source. After
+Run 2, all temporary blocks were removed bottom-up with exact-match edits,
+and the eleven `// ORIGINAL:` lines were restored with only the prefix
+removed. The 638-line experimental source became the 327-line original.
+Source inspection confirmed that no temporary import, constant, helper,
+nested type, marker or synthetic booking ID remained; that both
+environment variable reads and all nine live call sites were restored; and
+that the gate and the final assertion were back at lines 148 and 179. The
+restored source independently matched the original line count, byte
+count, Git blob and SHA-256.
+
+Before the recovery compilation, the four experimental compiled class
+files (the main class and three nested simulation classes) were isolated
+in `target/api006-experimental-classes-20261227-164152654/`. This is an
+isolation directory for experimental binaries, not an XML evidence
+archive. The restored main class was freshly compiled, and the three
+nested simulation classes were absent from the active test-class
+directory.
+
+The sequence was PASS (first live run), EXPECTED FAILURE (controlled
+experiment) and PASS (recovery run on the exact original source).
+
+### Combined API regression
+
+Completed at 16:50:47 PT: 6/6 passed, 0 failures, 0 errors, 0 skipped. One
+invocation per expected API class ran in one Surefire fork,
+`2026-12-27T16-50-42_074-jvmRun1`. TestNG suite 4299 ms; Surefire suite
+4.537 s; Maven 6.219 s (owner-reported).
+
+| Scenario | Method | TestNG | Status |
+|---|---|---:|---|
+| API-001 | `verifyBookingResponseAndDataIntegrity` | 1182 ms | PASS |
+| API-002 | `verifyBookingIsolationAndDataIntegrity` | 378 ms | PASS |
+| API-003 | `verifyPartialBookingUpdateAndDataIntegrity` | 473 ms | PASS |
+| API-004 | `verifyBookingUpdateIsolationAndDataIntegrity` | 767 ms | PASS |
+| API-005 | `verifySequentialBookingUpdatesAndDataIntegrity` | 645 ms | PASS |
+| API-006 | `verifyBookingSearchConsistencyAfterLastNameUpdate` | 831 ms | PASS |
+
+The method durations add up to 4276 ms, 23 ms below the suite duration.
+The SLF4J warning appeared once. If execution was sequential, the
+one-second timestamps fit only the order API-001, API-002, API-003,
+API-006, API-005, API-004; this order is inferred, not independently
+established.
+
+Calculated from the reviewed source, not captured network traffic:
+
+| Figure | API-001 | API-002 | API-003 | API-004 | API-005 | API-006 | Total |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Authentication requests | 0 | 0 | 1 | 1 | 1 | 1 | 4 |
+| Booking creations | 1 | 2 | 1 | 2 | 1 | 1 | 8 |
+| Booking retrievals | 1 | 2 | 2 | 4 | 3 | 2 | 14 |
+| Searches | 0 | 0 | 0 | 0 | 0 | 4 | 4 |
+| Partial updates | 0 | 0 | 1 | 1 | 2 | 1 | 5 |
+| Logical HTTP calls | 2 | 4 | 5 | 8 | 7 | 9 | 35 |
+| Booking response validations | 2 | 4 | 4 | 7 | 6 | 4 | 27 |
+| Business-field comparisons | 14 | 28 | 28 | 49 | 42 | 28 | 189 |
+| Search membership comparisons | 0 | 0 | 0 | 0 | 0 | 4 | 4 |
+
+Search-result element checks depend on the live data and are not counted.
+On this path, the common JSON-root check processes 31 object responses (27
+booking validations and 4 authentication responses) and 4 array
+responses.
+
+| Combined API run | Tests | HTTP calls | Validations | Comparisons | TestNG suite | Surefire suite | Maven |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Checkpoint 030 | 5 | 26 | 23 | 161 | 3133 ms | 3.375 s | 5.003 s |
+| Checkpoint 031 | 6 | 35 | 27 | 189 | 4299 ms | 4.537 s | 6.219 s |
+
+The run provides compatibility evidence for the shared changes on the
+exercised success paths of API-001 through API-005. It does not verify the
+failure paths or diagnostics of the extracted and new checks, such as a
+non-200 status, an invalid media type, an empty or malformed body, a wrong
+root type, a non-object search element or a rejected booking ID.
+
+### Regular regression and isolation
+
+Completed at 17:03:49 PT: 35/35 passed, 0 failures, 0 errors, 0 skipped,
+in fork `2026-12-27T17-01-59_463-jvmRun1`. TestNG suite 109204 ms;
+Surefire suite 109.581 s; Maven 01:50 min (owner-reported). The scope is
+unchanged: 35 invocations across 18 classes (AV-005 ×3, AV-011 ×2, AV-014
+×9, AV-015 ×6, `WebFormTest` ×2 and 13 classes ×1), with no duplicate
+invocation, no configuration failure and 34 successful browser
+setUp/tearDown pairs; `EnvironmentSmokeTest` ran without a browser
+lifecycle. No API integration test ran, and neither did AV-009
+(`FlightSelectionIntegrityCheck`) nor AV-017 (`CardTypeAccessibilityCheck`);
+both keep their existing defect status. The `*IT` and `*Check` names fall
+outside the default Surefire inclusion patterns in this project.
+
+The combined and regular runs account for 41 successful invocations in two
+separate executions.
+
+### Performance observations
+
+| TestNG level | Checkpoint 030 | Checkpoint 031 | Change |
+|---|---:|---:|---:|
+| Suite | 69532 ms | 109204 ms | +39672 ms |
+| Test methods (35) | 50317 ms | 89017 ms | +38700 ms |
+| setUp (34) | 15946 ms | 15901 ms | −45 ms |
+| tearDown (34) | 3211 ms | 4233 ms | +1022 ms |
+| Unaccounted | 58 ms | 53 ms | −5 ms |
+
+Approximately 97.55% of the suite increase occurred within recorded
+test-method durations. The classes ran back to back without a gap at
+one-second resolution. The first `BrowserSmokeTest` setUp took 3427 ms
+(4285 ms in Checkpoint 030).
+
+The original Checkpoint 030 XML had been overwritten. Lia recovered the
+Checkpoint 030 figures below from the saved Checkpoint 030
+regular-regression verification report; they are consistent with the
+1469–1891 ms range recorded in Checkpoint 030.
+
+| AV-015 case | Checkpoint 030 | Checkpoint 031 |
+|---|---:|---:|
+| INT-01 | 1474 ms | 8599 ms |
+| INT-02 | 1891 ms | 2114 ms |
+| INT-03 | 1528 ms | 2256 ms |
+| INT-04 | 1577 ms | 2939 ms |
+| INT-05 | 1579 ms | 2722 ms |
+| INT-06 | 1469 ms | 2290 ms |
+| Total | 9518 ms | 20920 ms |
+
+AV-015 took 11402 ms longer, approximately 28.74% of the suite increase.
+The Checkpoint 029 slowdown of INT-02 and INT-03 (45549 ms and 24913 ms)
+did not recur at its former magnitude.
+
+The three longest current cases were AV-015 INT-01 (8599 ms), AV-014 case
+06 (8593 ms) and AV-008 (7678 ms). The saved Checkpoint 030 top-five
+ranking ended at 1890 ms, and AV-014 case 06 and AV-008 were outside it,
+so their Checkpoint 030 durations were at most 1890 ms. As a calculated
+lower bound, the three cases took at least 19616 ms longer, approximately
+50.7% of the test-method increase. This bound overlaps the AV-015 figure
+through INT-01, so the two figures are not added. No cause has been
+established. No timeout or retry evidence was reported, and no
+performance settings were changed.
+
+### Evidence preservation
+
+For each of Runs 1–4, the two original XML reports were archived under
+`target/` before the next test execution. Each archived copy matched the
+SHA-256 of its source.
+
+| Archive | Run (fork) | Reports |
+|---|---|---|
+| `target/api006-first-live-20261227-155010150/` | first live (`15-50-10_150`) | `testng-results.xml`, API-006 class report |
+| `target/api006-controlled-failure-20261227-162444341/` | controlled failure (`16-24-44_341`) | `testng-results.xml`, API-006 class report |
+| `target/api006-recovery-20261227-164216581/` | recovery (`16-42-16_581`) | `testng-results.xml`, API-006 class report |
+| `target/api-combined-20261227-165042074/` | combined API (`16-50-42_074`) | `testng-results.xml`, `TEST-TestSuite.xml` |
+
+The class report is `TEST-com.eloria.api.BookingSearchConsistencyIT.xml`.
+The four archives hold eight XML reports. They are local, under `target/`,
+and would be deleted by `mvn clean`. This entry does not record a
+separate archive of the regular regression.
+
+In `target/surefire-reports/`, `testng-results.xml` and `TEST-TestSuite.xml`
+now belong to the 17:03 regular regression. Individual API class reports
+come from earlier single-class runs; the API-006 class report is from
+Run 3. Both `testng-failed.xml` files, at the top level and under
+`Surefire suite/`, still list only the API-006 test method as failed. That
+contradicts the later passing runs, so they are stale, presumably from
+Run 2. Rerunning that failed suite would invoke the restored live API-006
+test, which reads credentials and sends real HTTP requests.
+
+### Limitations and defect status
+
+- Restful Booker is a shared public demonstration service; other clients
+  can create, change or delete records during a run.
+- Synthetic bookings are not deleted.
+- Each search is assumed to reflect the preceding write immediately;
+  eventual consistency is not handled.
+- Independent enforcement of the `firstname` filter was not established;
+  membership is decided by booking ID.
+- Search array sizes depend on the live data and are not checked.
+- Network traffic was not independently captured; individual HTTP response
+  times were not measured.
+- The full TestNG experiment injected one search fault. It did not cover
+  absence under the new name, absence under both names, duplicate target
+  IDs, baseline search faults or malformed search results. Separate
+  isolated helper checks did not exercise the full TestNG path.
+- The controlled experiment bypassed real authenticated request handling,
+  including the PATCH cookie-safety check and the redacted request-failure
+  wrapper.
+- The redaction is a design measure for identified sensitive paths, not an
+  absolute guarantee.
+- This checkpoint omits credentials, tokens, cookie contents, authentication
+  payloads and complete request bodies.
+- The existing SLF4J no-provider warning and the Chrome CDP 159/158
+  compatibility warning remain.
+- No new application defect was registered. BD-001 and BD-002 remain open
+  and unchanged.
