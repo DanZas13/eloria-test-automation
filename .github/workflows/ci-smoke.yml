@@ -32,6 +32,30 @@ jobs:
           java -version
           mvn -version
 
+      - name: CI-001 - Inject expected-value mismatch on runner
+        if: >-
+          github.event_name == 'push' &&
+          github.ref == 'refs/heads/ci/001-smoke' &&
+          github.event.before == '7ad34156c5cab272654177a3733f77ca83ed2691' &&
+          startsWith(github.event.head_commit.message, '[CI-001-FAIL] ')
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path('src/test/java/com/eloria/tests/EnvironmentSmokeTest.java')
+          src = path.read_bytes()
+          old = b'Assert.assertEquals(2 + 2, 4);'
+          new = b'Assert.assertEquals(2 + 2, 5);'
+          if src.count(b'Assert.assertEquals(') != 1 or sum(line.strip() == old for line in src.splitlines()) != 1:
+              raise SystemExit('CI-001: expected exactly one original assertion, no edit made')
+          edited = src.replace(old, new, 1)
+          path.write_bytes(edited)
+          if path.read_bytes() != edited:
+              raise SystemExit('CI-001: runner edit verification failed')
+          print('CI-001: expected value 4 -> 5 verified on runner')
+          PY
+
       - name: Build and run EnvironmentSmokeTest
         shell: bash
         run: mvn -B -ntp -Dtest=EnvironmentSmokeTest clean test
