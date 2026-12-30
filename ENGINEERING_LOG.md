@@ -5044,3 +5044,158 @@ was inspected: it has 150 lines and no injection step.
 The CI branch `ci/001-smoke` was published. The remote `main` branch was
 still at `5c1c8c7` in all three publication audits. No merge into `main`
 has been performed.
+
+## Checkpoint 033 — December 29, 2026 (Pacific Time)
+
+**CI-002 — Automated Smoke Test Execution on Pull Request Creation**
+
+**Status:** CI-001 was merged into `main` through PR #1. PR #2 proposes
+smoke checks for pull requests targeting `main`. No new run was observed
+after the initial push to `ci/002-pull-request`. Opening PR #2
+started Workflow Run #5 through the `pull_request` event, and the run
+passed. PR #2 remains open. The `synchronize` experiment is pending, and the
+`reopened` event has not been exercised. No application defect was
+established.
+
+### Previous checkpoint integration
+
+CI-001 was merged through PR #1.
+
+| Item | Value |
+|---|---|
+| Merge commit | `c00971986f084330273b29fe97b0398cea876468` |
+| Shared Git tree (reviewed branch and merge commit) | `58737c59eba82a90d773360571bdc6dcc3016ac1` |
+
+The reviewed branch and the merge commit have the same Git tree object, so
+the content merged into `main` is exactly the content that was reviewed.
+After synchronization, local `main`, `origin/main` and the remote `main`
+branch were verified at the same merge commit.
+
+### Objective and risk
+
+Under CI-001, only pushes to `ci/001-smoke` triggered the smoke workflow.
+PR #1 displayed the push check for `ef33a3e`. Opening the PR did not
+trigger a separate check of the proposed merge. This left two risks.
+
+- **Integration without CI validation:** a pull request can be reviewed
+  and merged without any automatic check that the proposed content builds
+  from a clean checkout and that the smoke test executes and passes. The
+  outcome then depends on whether someone remembers to run the check
+  manually.
+- **A stale successful check:** a pull request can receive new commits
+  after a successful run. If no new run starts, the visible success belongs
+  to an earlier revision and says nothing about the content that would
+  actually be merged.
+
+CI-002 addresses the first risk by running the workflow when a pull
+request targeting `main` is opened. It is configured to address the second
+risk by running again when new commits are pushed to the pull request
+branch. Only the first part has been verified experimentally so far.
+
+### Implementation
+
+| Item | Value |
+|---|---|
+| Branch | `ci/002-pull-request` |
+| Implementation commit | `96ac671284ac9605dfc7e6cb22198df2d6c4b239` |
+| Parent | `c00971986f084330273b29fe97b0398cea876468` (the PR #1 merge commit) |
+| Files changed | `.github/workflows/ci-smoke.yml` only |
+| Diff | 4 insertions, 0 deletions |
+| Workflow length | 150 → 154 lines |
+
+The trigger section after the change:
+
+```yaml
+on:
+  push:
+    branches:
+      - ci/001-smoke
+  pull_request:
+    branches:
+      - main
+    types: [opened, synchronize, reopened]
+```
+
+Under `pull_request`, `branches: [main]` filters by the target branch.
+The source branch name does not affect this filter. Merge conflicts
+prevent `pull_request` workflows from running.
+
+| Type | Configured meaning | Experimentally observed |
+|---|---|---|
+| `opened` | a pull request targeting `main` is created | yes: PR #2, Run #5 |
+| `synchronize` | new commits are pushed to the head branch of an open pull request | not yet; pending |
+| `reopened` | a closed pull request is reopened | no |
+
+These three types are GitHub's default activity types for `pull_request`.
+They are listed explicitly so that the intended behavior is visible in the
+workflow file.
+
+The existing CI-001 `push` trigger for `ci/001-smoke` was retained. The
+Maven command, the Java configuration, the XML validator, the
+`contents: read` permissions and the pinned actions were unchanged. The
+workflow name remains `CI-001 - Environment Smoke Test`.
+
+Before this entry was written, the local `.github/workflows/ci-smoke.yml`
+was inspected: it has 154 lines and contains the trigger section shown
+above.
+
+### Negative scenario — push without a pull request
+
+The initial push of `96ac671` to `ci/002-pull-request` occurred while no
+pull request was open for the branch. The branch matches neither the
+`push` filter (`ci/001-smoke`) nor, without a pull request, the
+`pull_request` trigger.
+
+No new workflow run was observed in GitHub Actions. The workflow history
+still contained only the four previous CI-001 runs. The exact length of the
+observation period was not recorded.
+
+### Positive scenario — pull request creation
+
+PR #2 was opened from `ci/002-pull-request` targeting `main`. The PR head
+remained `96ac671`. GitHub displayed the `pull_request` event for the new
+run.
+
+| Evidence | Value |
+|---|---|
+| Workflow run | #5 |
+| Event | `pull_request` |
+| GitHub Actions job | 21 s |
+| Maven workflow step | 10 s |
+| Maven total time | 7.863 s |
+| Test class elapsed time | 0.359 s |
+| Test sources compiled | 35 |
+| Tests / failures / errors / skipped | 1 / 0 / 0 / 0 |
+| Maven result | BUILD SUCCESS |
+| Maven finished (PT) | 16:03:44, December 29 |
+| Surefire XML verification | passed |
+| TestNG XML verification | passed |
+| Executed test | `EnvironmentSmokeTest.verifyBasicCalculation` — passed |
+| Job result | SUCCESS |
+
+**PR head versus temporary merge commit.** The head of PR #2 was
+`96ac671` when Run #5 started. For an open, mergeable pull request,
+GitHub sets `GITHUB_SHA` to the temporary merge commit. This workflow
+uses the default `actions/checkout` ref. For Run #5, the expected ref
+was `refs/pull/2/merge`. The evidence reviewed for this entry did not
+include the exact SHA checked out by the runner.
+
+The existing Maven Compiler warning about the dependency state of
+`target/classes` and the SLF4J no-provider warning appeared again. Neither
+blocked successful execution.
+
+### Current status and limitations
+
+- PR #2 remains open; it has not been merged.
+- The `opened` trigger was verified by Run #5.
+- The `synchronize` experiment is pending. The commit that adds this
+  checkpoint is intended to be pushed to `ci/002-pull-request` for that
+  experiment. Its result is not part of this entry.
+- The `reopened` event has not been exercised.
+- No branch protection rule or required status check was verified. A
+  failing check is not yet shown to block a merge.
+- Only `EnvironmentSmokeTest` ran. The UI and API regression suites were not
+  run.
+- No `pom.xml` or Java changes were committed.
+- No timing differences between runs are interpreted.
+- No new application defect was established.

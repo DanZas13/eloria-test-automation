@@ -4,6 +4,10 @@ on:
   push:
     branches:
       - ci/001-smoke
+  pull_request:
+    branches:
+      - main
+    types: [opened, synchronize, reopened]
 
 permissions:
   contents: read
