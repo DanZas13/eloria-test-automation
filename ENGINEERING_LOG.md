@@ -5199,3 +5199,150 @@ blocked successful execution.
 - No `pom.xml` or Java changes were committed.
 - No timing differences between runs are interpreted.
 - No new application defect was established.
+
+## Checkpoint 034 — December 29, 2026 (Pacific Time)
+
+**CI-002 — Pull Request Trigger Validation, Merge Commit Traceability and Integration Completion**
+
+**Status:** All three configured `pull_request` activity types — `opened`,
+`synchronize` and `reopened` — each started a smoke run, and every run
+passed. Closing PR #2 without merging started no run. The commit checked
+out in Run #7 and the later `refs/pull/2/merge` commit had different SHAs
+but the same parents and the same Git tree. PR #2 was merged into `main`
+with merge commit `c61eb69`, which has the same tree. The post-merge audit
+passed. CI-002 is complete. No CI or application defect was established.
+
+All evidence below was supplied by the QA Lead and independently reviewed
+by Lia.
+
+### Continuity
+
+Checkpoint 033 documented the creation of PR #2 and the successful
+`opened` run.
+
+| Item | Value |
+|---|---|
+| Pull request | #2 |
+| Source branch | `ci/002-pull-request` |
+| Target branch | `main` |
+| Implementation commit | `96ac671284ac9605dfc7e6cb22198df2d6c4b239` |
+| Checkpoint 033 documentation commit | `fab0bcab17c0c2488242ce46f39c6ddc8d0f6cba` |
+
+### Pull request event validation
+
+| Action | Activity type | Observed result |
+|---|---|---|
+| Push before PR creation | — | no workflow run observed |
+| PR #2 opened | `opened` | Run #5, PASS (documented in Checkpoint 033) |
+| Documentation commit `fab0bca` pushed to the open PR | `synchronize` | Run #6, PASS |
+| PR #2 closed without merging | — | no additional workflow run observed |
+| PR #2 reopened | `reopened` | Run #7, PASS |
+
+Runs #6 and #7 both started automatically. In each run:
+
+- `EnvironmentSmokeTest` passed.
+- Maven reported BUILD SUCCESS.
+- Maven ran 1 test: 0 failures, 0 errors, 0 skipped.
+- Surefire and TestNG XML verification passed.
+
+Every configured activity type was observed starting a run. Run #6 shows
+that new commits on an open pull request get a fresh check, so a stale
+success from an earlier revision is not left in place. Closing the pull
+request is not a configured type, and no run was observed for it. No job
+or step durations for Runs #6 and #7 are recorded in this entry.
+
+### Temporary merge commit investigation
+
+**Risk.** A successful CI result must be traceable to the source content
+being integrated. If the commit that CI tested cannot be tied to the
+content that reaches `main`, the green check does not prove that the
+merged content was tested.
+
+**Observation.** The commit checked out during Run #7 differed from the
+`refs/pull/2/merge` commit inspected afterwards:
+
+| | Run #7 checkout | Later `refs/pull/2/merge` |
+|---|---|---|
+| Commit SHA | `60cd1299d1782f3ba4d92a4620d790d0f26aabd9` | `703d4d3333b3df570a8022d2fabc8afbddd60103` |
+| Commit date | 2026-12-30T00:54:34Z | 2026-12-29T17:13:16-08:00 |
+| First parent | `c00971986f084330273b29fe97b0398cea876468` | `c00971986f084330273b29fe97b0398cea876468` |
+| Second parent | `fab0bcab17c0c2488242ce46f39c6ddc8d0f6cba` | `fab0bcab17c0c2488242ce46f39c6ddc8d0f6cba` |
+| Git tree | `087e95a802d6fe737c03a32df7c59dc723b4130b` | `087e95a802d6fe737c03a32df7c59dc723b4130b` |
+
+Both commit objects were fetched and inspected. They have the same
+parents in the same order and the same Git tree. The commit dates differ
+by 18 minutes and 42 seconds (00:54:34 and 01:13:16 UTC).
+
+**Interpretation.** A commit SHA is computed over the whole commit object:
+the tree, the ordered parents, the author and committer metadata,
+including timestamps, and the message. Two commits with the same tree and
+parents can therefore have different SHAs. The timestamp difference
+accounts for at least part of the SHA difference. This investigation did
+not establish whether it was the only metadata difference. It also did not
+establish how or why GitHub regenerated the temporary merge commit.
+
+The identical tree confirms that Run #7 tested exactly the tracked project
+content held by the later merge reference. No CI defect or application
+defect was established by this discrepancy.
+
+### Pull request merge
+
+GitHub confirmed that all checks had passed and that the branch had no
+conflicts with the base branch. PR #2 was merged into `main` with a merge
+commit. It integrated the two source commits `96ac671` and `fab0bca`.
+
+| Item | Value |
+|---|---|
+| Merge commit | `c61eb698b855b167897d238aed4992bc9b85ff2b` |
+| First parent | `c00971986f084330273b29fe97b0398cea876468` |
+| Second parent | `fab0bcab17c0c2488242ce46f39c6ddc8d0f6cba` |
+| Git tree | `087e95a802d6fe737c03a32df7c59dc723b4130b` |
+
+| Commit | Role | SHA | Ordered parents | Tree |
+|---|---|---|---|---|
+| Run #7 checkout | content tested by Run #7 | `60cd129` | `c009719`, `fab0bca` | `087e95a` |
+| `refs/pull/2/merge` | later temporary merge reference | `703d4d3` | `c009719`, `fab0bca` | `087e95a` |
+| Actual merge | commit now on `main` | `c61eb69` | `c009719`, `fab0bca` | `087e95a` |
+
+All three commits have different SHAs and the identical Git tree. The
+tracked content tested by Run #7 is therefore exactly the tracked content
+integrated into `main`.
+
+### Post-merge verification
+
+Local `main` was updated by a fast-forward-only update.
+
+| Item | Value |
+|---|---|
+| Previous `main` | `c00971986f084330273b29fe97b0398cea876468` |
+| Local `main` at verification | `c61eb698b855b167897d238aed4992bc9b85ff2b` |
+| Remote `main` at verification | `c61eb698b855b167897d238aed4992bc9b85ff2b` |
+
+| File | Change |
+|---|---|
+| `.github/workflows/ci-smoke.yml` | 4 insertions |
+| `ENGINEERING_LOG.md` | 155 insertions |
+| Total | 2 files changed, 159 insertions |
+
+These figures match Checkpoint 033: the workflow grew from 150 to 154
+lines, and Checkpoint 033 itself added 155 lines to this log. The working
+tree was clean, the local and remote `main` SHAs matched, and the
+post-merge audit passed.
+
+### Engineering conclusions and limitations
+
+- CI-002 implementation and validation are complete.
+- Automatic smoke testing was demonstrated for the `opened`,
+  `synchronize` and `reopened` pull request events.
+- The tracked source content tested in CI matched the tracked source
+  content integrated into `main`.
+- Commit SHA equality and tree equality answer different verification
+  questions. Equal SHAs identify the same commit, including its metadata.
+  Equal trees identify the same tracked content.
+- No production deployment was performed.
+- No deployment artifact identity was verified.
+- Only `EnvironmentSmokeTest` ran in CI. No full UI or API regression was
+  executed in CI.
+- Branch protection enforcement was not evaluated.
+- No new application defect was established. BD-001 and BD-002 remain open
+  and unchanged.
