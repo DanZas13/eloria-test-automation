@@ -20,32 +20,38 @@ jobs:
 
     steps:
       - name: Check out repository
+        id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up Temurin JDK 21
+        id: setup-java
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
 
       - name: Verify Java and Maven versions
+        id: versions
         shell: bash
         run: |
           java -version
           mvn -version
 
       - name: Build and run EnvironmentSmokeTest
+        id: maven
         shell: bash
         run: mvn -B -ntp -Dtest=EnvironmentSmokeTest clean test
 
       - name: Verify Surefire and TestNG XML reports
+        id: xml-verify
         shell: bash
         run: |
           python3 - <<'PY'
           import glob
           import os
+          import re
           import sys
           import xml.etree.ElementTree as ET
 
@@ -53,6 +59,12 @@ jobs:
           EXPECTED_CLASS = "com.eloria.tests.EnvironmentSmokeTest"
           EXPECTED_METHOD = "verifyBasicCalculation"
           errors = []
+          # Parsed integer counts for GITHUB_OUTPUT. A key is absent when its value is unknown.
+          counts = {}
+          COUNT_KEYS = (
+              "surefire_tests", "surefire_failures", "surefire_errors", "surefire_skipped",
+              "testng_total", "testng_passed", "testng_failed", "testng_skipped",
+          )
 
 
           def parse(path):
@@ -78,11 +90,29 @@ jobs:
                   return None
 
 
-          def expect_counts(element, expected, source):
+          def expect_counts(element, expected, source, prefix):
               for name, wanted in expected.items():
                   actual = int_attr(element, name, source)
+                  if actual is not None:
+                      counts[f"{prefix}_{name}"] = actual
                   if actual is not None and actual != wanted:
                       errors.append(f"{source}: {name}={actual}, expected {wanted}")
+
+
+          def write_outputs():
+              # Fixed keys and strictly validated single-line values only; no diagnostic text.
+              lines = [f"{key}={int(counts[key])}" for key in COUNT_KEYS if key in counts]
+              lines.append(f"verification={'failed' if errors else 'passed'}")
+              lines.append(f"error_count={len(errors)}")
+              for line in lines:
+                  if not re.fullmatch(r"[a-z_]+=(-?[0-9]+|passed|failed)", line):
+                      raise ValueError("Refusing to write an unexpected GITHUB_OUTPUT line")
+              output_path = os.environ.get("GITHUB_OUTPUT")
+              if not output_path:
+                  print("GITHUB_OUTPUT is not set; structured outputs were not written.", file=sys.stderr)
+                  return
+              with open(output_path, "a", encoding="utf-8") as handle:
+                  handle.write("\n".join(lines) + "\n")
 
 
           # Surefire report
@@ -99,7 +129,7 @@ jobs:
                   source = os.path.basename(surefire_path)
                   if suite.tag != "testsuite":
                       errors.append(f"{source}: root element is <{suite.tag}>, expected <testsuite>")
-                  expect_counts(suite, {"tests": 1, "failures": 0, "errors": 0, "skipped": 0}, source)
+                  expect_counts(suite, {"tests": 1, "failures": 0, "errors": 0, "skipped": 0}, source, "surefire")
                   testcases = list(suite.iter("testcase"))
                   if len(testcases) != 1:
                       errors.append(f"{source}: found {len(testcases)} testcase elements, expected 1")
@@ -123,7 +153,7 @@ jobs:
               source = "testng-results.xml"
               if results.tag != "testng-results":
                   errors.append(f"{source}: root element is <{results.tag}>, expected <testng-results>")
-              expect_counts(results, {"total": 1, "passed": 1, "failed": 0, "skipped": 0}, source)
+              expect_counts(results, {"total": 1, "passed": 1, "failed": 0, "skipped": 0}, source, "testng")
               test_methods = []
               for test_class in results.iter("class"):
                   for method in test_class.iter("test-method"):
@@ -141,6 +171,8 @@ jobs:
                   if status != "PASS":
                       errors.append(f"{source}: method {method_name!r} status={status!r}, expected 'PASS'")
 
+          write_outputs()
+
           if errors:
               print("XML report verification FAILED:", file=sys.stderr)
               for message in errors:
@@ -151,4 +183,271 @@ jobs:
           print(f"  Surefire: {os.path.basename(surefire_reports[0])} - tests=1, failures=0, errors=0, skipped=0")
           print("  TestNG:   testng-results.xml - total=1, passed=1, failed=0, skipped=0")
           print(f"  Executed: {EXPECTED_CLASS}.{EXPECTED_METHOD} - PASS")
+          PY
+
+      # Reporting step. It never masks earlier failures, which keep the job failed.
+      # It fails itself on an INCONSISTENT verdict or on a genuine error in this script.
+      - name: Write CI summary
+        id: summary
+        if: ${{ !cancelled() }}
+        timeout-minutes: 2
+        shell: bash
+        env:
+          CI_RUN_NUMBER: ${{ github.run_number }}
+          CI_RUN_ATTEMPT: ${{ github.run_attempt }}
+          CI_EVENT_NAME: ${{ github.event_name }}
+          CI_EVENT_ACTION: ${{ github.event.action }}
+          CI_PR_NUMBER: ${{ github.event.pull_request.number }}
+          CI_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CI_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CI_EVENT_SHA: ${{ github.sha }}
+          CI_OUTCOME_CHECKOUT: ${{ steps.checkout.outcome }}
+          CI_OUTCOME_SETUP_JAVA: ${{ steps.setup-java.outcome }}
+          CI_OUTCOME_VERSIONS: ${{ steps.versions.outcome }}
+          CI_OUTCOME_MAVEN: ${{ steps.maven.outcome }}
+          CI_OUTCOME_XML: ${{ steps.xml-verify.outcome }}
+          CI_JAVA_VERSION: ${{ steps.setup-java.outputs.version }}
+          CI_XML_VERIFICATION: ${{ steps.xml-verify.outputs.verification }}
+          CI_XML_ERROR_COUNT: ${{ steps.xml-verify.outputs.error_count }}
+          CI_SUREFIRE_TESTS: ${{ steps.xml-verify.outputs.surefire_tests }}
+          CI_SUREFIRE_FAILURES: ${{ steps.xml-verify.outputs.surefire_failures }}
+          CI_SUREFIRE_ERRORS: ${{ steps.xml-verify.outputs.surefire_errors }}
+          CI_SUREFIRE_SKIPPED: ${{ steps.xml-verify.outputs.surefire_skipped }}
+          CI_TESTNG_TOTAL: ${{ steps.xml-verify.outputs.testng_total }}
+          CI_TESTNG_PASSED: ${{ steps.xml-verify.outputs.testng_passed }}
+          CI_TESTNG_FAILED: ${{ steps.xml-verify.outputs.testng_failed }}
+          CI_TESTNG_SKIPPED: ${{ steps.xml-verify.outputs.testng_skipped }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import subprocess
+          import sys
+
+          SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+          OUTCOMES = {"success", "failure", "cancelled", "skipped"}
+          EXPECTED_TEST = "com.eloria.tests.EnvironmentSmokeTest.verifyBasicCalculation"
+          EXPECTED_COUNTS = {
+              "surefire_tests": 1, "surefire_failures": 0, "surefire_errors": 0, "surefire_skipped": 0,
+              "testng_total": 1, "testng_passed": 1, "testng_failed": 0, "testng_skipped": 0,
+          }
+          UNAVAILABLE = "Unavailable"
+          NOT_APPLICABLE = "Not applicable"
+          NOT_VERIFIED = "Not verified"
+
+
+          def env(name, pattern):
+              # Return the variable only if it fully matches the pattern; otherwise None.
+              value = os.environ.get(name, "")
+              return value if re.fullmatch(pattern, value) else None
+
+
+          def sha_env(name):
+              value = os.environ.get(name, "")
+              return value if SHA.fullmatch(value) else None
+
+
+          def outcome(step):
+              value = os.environ.get(f"CI_OUTCOME_{step}", "")
+              return value if value in OUTCOMES else None
+
+
+          def show_outcome(value):
+              return value.upper() if value is not None else UNAVAILABLE
+
+
+          def code(value, missing=UNAVAILABLE):
+              # Every displayed dynamic value has already been validated against a strict pattern.
+              return f"`{value}`" if value is not None else missing
+
+
+          def git(*args):
+              # Read-only Git query; returns None when Git is unavailable or the command fails.
+              try:
+                  result = subprocess.run(
+                      ["git", *args], capture_output=True, encoding="utf-8", errors="replace", timeout=30
+                  )
+              except (OSError, subprocess.TimeoutExpired):
+                  return None
+              return result.stdout if result.returncode == 0 else None
+
+
+          def git_sha(*args):
+              out = git(*args)
+              value = out.strip() if out is not None else ""
+              return value if SHA.fullmatch(value) else None
+
+
+          # Execution metadata (from the event, not from the runner's repository)
+          run_number = env("CI_RUN_NUMBER", r"[1-9][0-9]{0,9}")
+          run_attempt = env("CI_RUN_ATTEMPT", r"[1-9][0-9]{0,9}")
+          event_name = env("CI_EVENT_NAME", r"[a-z_]{1,64}")
+          is_pr = event_name == "pull_request"
+          is_push = event_name == "push"
+          event_action = env("CI_EVENT_ACTION", r"[a-z_]{1,64}")
+          action_cell = code(event_action, NOT_APPLICABLE if is_push else UNAVAILABLE)
+          pr_cell = code(env("CI_PR_NUMBER", r"[1-9][0-9]{0,9}")) if is_pr else NOT_APPLICABLE
+          event_sha = sha_env("CI_EVENT_SHA")
+          if is_pr:
+              source_sha = sha_env("CI_PR_HEAD_SHA")
+          elif is_push:
+              source_sha = event_sha
+          else:
+              source_sha = None
+          base_cell = code(sha_env("CI_PR_BASE_SHA")) if is_pr else NOT_APPLICABLE
+
+          # Step outcomes
+          checkout = outcome("CHECKOUT")
+          setup_java = outcome("SETUP_JAVA")
+          versions = outcome("VERSIONS")
+          maven = outcome("MAVEN")
+          xml = outcome("XML")
+          setup_outcomes = (checkout, setup_java, versions)
+          setup_ok = all(value == "success" for value in setup_outcomes)
+
+          # Repository state, observed by this step at report time
+          head_sha = tree_sha = parents = tracked_changes = None
+          if checkout == "success":
+              head_sha = git_sha("rev-parse", "--verify", "HEAD")
+              tree_sha = git_sha("rev-parse", "--verify", "HEAD^{tree}")
+              raw = git("cat-file", "-p", "HEAD")
+              if raw is not None:
+                  # Commit headers end at the first blank line; the message is never read.
+                  headers = raw.split("\n\n", 1)[0].split("\n")
+                  found = [line[len("parent "):] for line in headers if line.startswith("parent ")]
+                  if all(SHA.fullmatch(value) for value in found):
+                      parents = found
+              status = git("status", "--porcelain=v1", "--untracked-files=no")
+              if status is not None:
+                  tracked_changes = len([line for line in status.splitlines() if line])
+
+          java_version = None
+          if setup_java == "success":
+              java_version = env("CI_JAVA_VERSION", r"[0-9A-Za-z.+_-]{1,64}")
+
+          # XML verifier outputs. Missing outputs stay unknown; they are never replaced with zero.
+          verification = env("CI_XML_VERIFICATION", r"passed|failed")
+          error_count = env("CI_XML_ERROR_COUNT", r"[0-9]{1,6}")
+          counts = {}
+          for key in EXPECTED_COUNTS:
+              value = env(f"CI_{key.upper()}", r"-?[0-9]{1,9}")
+              if value is not None:
+                  counts[key] = int(value)
+          evidence_complete = (
+              verification == "passed" and error_count == "0" and counts == EXPECTED_COUNTS
+          )
+
+          # Verdict
+          if setup_ok and maven == "success" and xml == "success":
+              if evidence_complete:
+                  verdict, test_result = "PASSED", "PASSED"
+                  reason = "Maven succeeded and the independent XML verification passed with the expected counts."
+              else:
+                  verdict, test_result = "INCONSISTENT", "NOT VERIFIED"
+                  reason = "Both steps succeeded, but the verifier outputs are missing or do not match the expected results."
+          elif setup_ok and maven == "success" and xml == "failure":
+              if verification == "passed":
+                  verdict, test_result = "INCONSISTENT", "NOT VERIFIED"
+                  reason = "The XML verification step failed, but its output reports success."
+              else:
+                  verdict, test_result = "FAILED", "NOT VERIFIED"
+                  reason = "Maven succeeded, but the XML report verification failed. See the step log."
+          elif setup_ok and maven == "failure" and xml == "skipped":
+              verdict, test_result = "FAILED", "NOT VERIFIED"
+              reason = ("The Maven step failed. This may be a compilation, dependency or test failure; "
+                        "the Maven log identifies which. XML verification did not run.")
+          elif "failure" in setup_outcomes and maven == "skipped" and xml == "skipped":
+              verdict, test_result = "NOT RUN", "NOT RUN"
+              reason = "A setup step failed before Maven started. The smoke test was not executed."
+          else:
+              verdict, test_result = "INCONSISTENT", "NOT VERIFIED"
+              reason = "Unexpected combination of step outcomes."
+
+          if head_sha is not None and event_sha is not None:
+              head_matches = "Yes" if head_sha == event_sha else "No"
+          else:
+              head_matches = UNAVAILABLE
+          if parents is None:
+              parent_rows = [f"| Parents | {UNAVAILABLE} |"]
+          elif not parents:
+              parent_rows = ["| Parents | None (root commit) |"]
+          else:
+              parent_rows = [f"| Parent {i} | `{value}` |" for i, value in enumerate(parents, 1)]
+
+          lines = [
+              "## Environment smoke test summary",
+              "",
+              f"**Overall smoke verification: {verdict}**",
+              "",
+              reason,
+              "",
+              "### Execution metadata",
+              "",
+              "| Field | Value |",
+              "|---|---|",
+              f"| Run number / attempt | {code(run_number)} / {code(run_attempt)} |",
+              f"| Event | {code(event_name)} |",
+              f"| Activity type | {action_cell} |",
+              f"| Pull request | {pr_cell} |",
+              f"| Source commit | {code(source_sha)} |",
+              f"| PR base commit | {base_cell} |",
+              f"| `GITHUB_SHA` | {code(event_sha)} |",
+              "",
+              "### Repository state (observed by this summary step at report time)",
+              "",
+              "| Field | Value |",
+              "|---|---|",
+              f"| HEAD | {code(head_sha)} |",
+              f"| HEAD matches `GITHUB_SHA` | {head_matches} |",
+              f"| HEAD tree | {code(tree_sha)} |",
+              *parent_rows,
+              f"| Tracked files differing from HEAD | {code(tracked_changes)} |",
+              f"| Java version | {code(java_version)} |",
+              "",
+              "The tree identifies the committed content of HEAD. It does not include uncommitted "
+              "changes made on the runner. Matching parent SHAs establish ancestry only; they do "
+              "not by themselves prove that every source change is present in the tree.",
+              "",
+              "### Step outcomes",
+              "",
+              "| Step | Outcome |",
+              "|---|---|",
+              f"| Checkout | {show_outcome(checkout)} |",
+              f"| JDK setup | {show_outcome(setup_java)} |",
+              f"| Java and Maven versions | {show_outcome(versions)} |",
+              f"| Maven build and test | {show_outcome(maven)} |",
+              f"| XML verification | {show_outcome(xml)} |",
+              "",
+              "### Test result",
+              "",
+              "| Field | Value |",
+              "|---|---|",
+              f"| Expected test | `{EXPECTED_TEST}` |",
+              f"| Test execution result | {test_result} |",
+          ]
+          if xml in ("success", "failure"):
+              status_label = "Verified" if verdict == "PASSED" else NOT_VERIFIED
+              lines += [
+                  f"| XML verification output | {code(verification)} |",
+                  f"| Validation errors | {code(error_count)} |",
+                  "",
+                  "| Count | Expected | Observed in XML | Status |",
+                  "|---|---|---|---|",
+              ]
+              for key, expected in EXPECTED_COUNTS.items():
+                  lines.append(f"| {key} | {expected} | {code(counts.get(key))} | {status_label} |")
+          else:
+              xml_note = {
+                  "skipped": "XML verification was skipped.",
+                  "cancelled": "XML verification was cancelled.",
+              }.get(xml, "XML verification outcome unavailable.")
+              lines += ["", f"Report counts: {NOT_VERIFIED}. {xml_note}"]
+
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
+              handle.write("\n".join(lines) + "\n")
+
+          print(f"CI summary written: overall smoke verification {verdict}")
+          if verdict == "INCONSISTENT":
+              print("::error title=CI summary::Smoke verification evidence is inconsistent; see the job summary.")
+              sys.exit(1)
           PY
