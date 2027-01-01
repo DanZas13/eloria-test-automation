@@ -39,6 +39,71 @@ jobs:
           java -version
           mvn -version
 
+      # BEGIN CI-003 TEMPORARY EXPERIMENT 2 - Maven test assertion failure.
+      # Remove this entire block after the experiment. It changes the expected value in
+      # EnvironmentSmokeTest.java from 4 to 5 on the runner only, so that Maven must fail
+      # with a genuine assertion failure. The file is deliberately not restored.
+      - name: "[CI-003 EXPERIMENT] Inject EnvironmentSmokeTest assertion failure"
+        id: experiment-assertion-failure
+        if: >-
+          steps.versions.outcome == 'success' &&
+          github.event_name == 'pull_request' &&
+          github.event.action == 'synchronize' &&
+          github.event.pull_request.number == 3 &&
+          github.event.pull_request.head.ref == 'ci/003-smoke-summary' &&
+          github.event.pull_request.base.ref == 'main' &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          import sys
+
+          PATH = "src/test/java/com/eloria/tests/EnvironmentSmokeTest.java"
+          ORIGINAL = b"Assert.assertEquals(2 + 2, 4);"
+          MODIFIED = b"Assert.assertEquals(2 + 2, 5);"
+
+
+          def fail(message):
+              print(f"CI-003 EXPERIMENT FAILED: {message}", file=sys.stderr)
+              sys.exit(1)
+
+
+          # Bytes only: encoding and line endings are preserved exactly.
+          if not os.path.isfile(PATH):
+              fail(f"precondition: {PATH} does not exist")
+          with open(PATH, "rb") as handle:
+              before = handle.read()
+          if before.count(ORIGINAL) != 1:
+              fail(f"precondition: expected the original assertion exactly once, found {before.count(ORIGINAL)}")
+          if before.count(MODIFIED) != 0:
+              fail("precondition: the modified assertion is already present")
+
+          offset = before.index(ORIGINAL)
+          changed_byte = offset + ORIGINAL.rindex(b"4")
+          intended = before.replace(ORIGINAL, MODIFIED, 1)
+          with open(PATH, "wb") as handle:
+              handle.write(intended)
+          with open(PATH, "rb") as handle:
+              after = handle.read()
+
+          if after != intended:
+              fail("injection: file content on disk differs from the intended content")
+          if after.count(ORIGINAL) != 0:
+              fail("injection: the original assertion is still present")
+          if after.count(MODIFIED) != 1:
+              fail(f"injection: expected the modified assertion exactly once, found {after.count(MODIFIED)}")
+          if len(after) != len(before):
+              fail("injection: file length changed")
+          differing = [i for i, (old, new) in enumerate(zip(before, after)) if old != new]
+          if differing != [changed_byte]:
+              fail(f"injection: expected exactly one changed byte at offset {changed_byte}, found {len(differing)}")
+
+          print(f"CI-003 EXPERIMENT: {PATH}: expected value 4 -> 5 verified on runner "
+                f"(1 replacement, 1 byte changed at offset {changed_byte}, {len(after)} bytes total)")
+          PY
+      # END CI-003 TEMPORARY EXPERIMENT 2
+
       - name: Build and run EnvironmentSmokeTest
         id: maven
         shell: bash
