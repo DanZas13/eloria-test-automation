@@ -5346,3 +5346,451 @@ post-merge audit passed.
 - Branch protection enforcement was not evaluated.
 - No new application defect was established. BD-001 and BD-002 remain open
   and unchanged.
+
+## Checkpoint 035 — December 31, 2026 (Pacific Time)
+
+**CI-003 — Automated Smoke Test Summary, Execution Traceability and Controlled Failure Validation**
+
+**Status:** The smoke workflow now writes a GitHub Actions job summary. It
+records execution metadata, the checked-out repository state, step outcomes
+and the independently verified XML counts, and it reports a single smoke
+verification verdict. Five GitHub Actions runs on PR #3 were documented: a
+baseline, two controlled failure experiments and two recoveries. Both
+experiments behaved as designed, and both recoveries restored the approved
+workflow and the implementation tree. PR #3 remains open; nothing has been
+integrated into `main`. No application defect was established.
+
+All GitHub Actions and Git evidence below was supplied by the QA Lead and
+reviewed by Lia.
+
+### Objective and motivation
+
+Checkpoint 034 found that the commit checked out in Run #7 and the later
+`refs/pull/2/merge` commit had different SHAs but the same parents and the
+same tree. The checkout SHA of Run #7 was available in the checkout log.
+Its tree and ordered parents, however, were established only afterwards,
+by fetching and inspecting the Git objects. The previous workflow had no
+consolidated, structured summary of this evidence. The green check showed
+that the smoke test passed, but the content it ran on had to be
+reconstructed by hand.
+
+CI-003 adds such a summary to the workflow run. It is written whenever the
+summary step runs. That step is guarded by `!cancelled()`, so reporting is
+not guaranteed for cancelled runs. Individual Git metadata values can also
+be `Unavailable`. The objective is to improve CI observability, make each
+result traceable to the content actually checked out, and make the
+reported smoke result reliable: the summary must never report success
+without complete supporting evidence.
+
+### Implementation
+
+| Item | Value |
+|---|---|
+| Branch | `ci/003-smoke-summary` |
+| Pull request | #3, targeting `main` |
+| Previous `main` | `e425e20c12c762e50a3edccbb92fc827bc3b871f` |
+| Implementation commit | `e68b96d3fcee85dcfff315839e626176efc53f5f` |
+| Approved workflow blob | `75f7acdd555ef7522e68e78250945688efa1e165` |
+| Implementation tree | `1d459702d5e42e2f0d4eba9457e1537429c95da6` |
+| Files changed | `.github/workflows/ci-smoke.yml` only |
+| Diff | 302 insertions, 3 deletions |
+| Workflow length | 154 → 453 lines |
+
+**Step IDs.** The existing steps received the IDs `checkout`,
+`setup-java`, `versions`, `maven` and `xml-verify`, so that later steps can
+read their outcomes.
+
+**Structured XML verifier outputs.** The existing verifier still parses
+each report once. It now also records every count it parsed successfully.
+After all checks, and before either exit path, it writes fixed keys to
+`GITHUB_OUTPUT`:
+
+- Surefire: `surefire_tests`, `surefire_failures`, `surefire_errors`,
+  `surefire_skipped`;
+- TestNG: `testng_total`, `testng_passed`, `testng_failed`,
+  `testng_skipped`;
+- `verification` (`passed` or `failed`) and `error_count`.
+
+A count is written only if it was present and parsed as an integer. Every
+line must match `key=integer` or `key=passed|failed`, so no value can span
+lines or add keys. No diagnostic text or XML content is written. The three
+deletions in the diff are the `expect_counts` signature and its two calls,
+which now pass a report prefix. All existing checks and exit codes are
+unchanged.
+
+**Summary step.** A final step, `Write CI summary`, runs under
+`if: ${{ !cancelled() }}` with a 2-minute timeout and no
+`continue-on-error`. Every GitHub expression is passed in through `env:`;
+the inline Python 3 script, which uses only the standard library, contains
+no `${{ }}`. Every dynamic value is checked against a strict pattern
+before it is displayed; anything else is shown as `Unavailable`. It writes
+to `GITHUB_STEP_SUMMARY`:
+
+| Section | Content |
+|---|---|
+| Execution metadata | run number and attempt; event and activity type; PR number; source commit (PR head SHA, or the pushed SHA for `push`); PR base commit; `GITHUB_SHA` |
+| Repository state | HEAD; whether HEAD matches `GITHUB_SHA`; HEAD tree; ordered parents; number of tracked files differing from HEAD; Java version |
+| Step outcomes | checkout, JDK setup, version check, Maven, XML verification |
+| Test result | expected test, test execution result; when XML verification ran: its output, validation error count and a table of expected versus observed values for all eight counts |
+
+Values that do not apply to the event, such as PR fields on a `push`, are
+shown as `Not applicable`.
+
+- **Repository state** is read by the summary step at report time and is
+  labeled that way:
+  - HEAD and its tree come from `git rev-parse`.
+  - `git cat-file -p HEAD` returns the complete commit object. The script
+    extracts the parent SHA values from the commit headers, before the
+    first blank line. Author information and the commit message are not
+    included in the published summary. Any number of parents is supported.
+  - `git status --porcelain=v1 --untracked-files=no` reports tracked
+    changes in the index and the working tree. The script counts its
+    status entries at report time. Only the number is shown, never file
+    names.
+  - The summary states that the tree is the committed content of HEAD and
+    does not include uncommitted runner changes. It also states that
+    matching parents establish ancestry only.
+- **Java version** is taken only from the setup-java `version` output, and
+  only if that step succeeded.
+- **Git availability:** Git is queried only after a successful checkout. A
+  missing Git, a timeout or a nonzero Git exit code gives `Unavailable`;
+  other errors are not suppressed.
+
+**Verdicts.**
+
+PASSED and FAILED require checkout, JDK setup and the version check to
+succeed. Any unhandled combination of outcomes yields INCONSISTENT.
+
+| Verdict | Condition | Script exit |
+|---|---|---|
+| PASSED | Maven and XML verification succeeded; the verification output is `passed`; `error_count` is 0; all eight expected counts are present and correct | 0 |
+| FAILED | Maven succeeded and XML verification failed, unless the verification output explicitly reports `passed`; or Maven failed and XML verification was skipped | 0 |
+| INCONSISTENT | Maven and XML verification succeeded, but the required verifier outputs are incomplete or inconsistent; or Maven succeeded and XML verification failed, but the verification output reports `passed`; or any otherwise unhandled combination of step outcomes | 1, after the summary is written and the `::error` annotation command is emitted |
+| NOT RUN | a setup step failed, and both Maven and XML verification were skipped | 0 |
+
+Missing Git metadata alone does not prevent a PASSED verdict. HEAD, the
+tree, the parents and the tracked-file count are reported, but they are
+not verdict conditions.
+
+- **Missing evidence** is never replaced with zero. A missing count is
+  shown as `Unavailable`, and its row is `Not verified`. Counts are marked
+  `Verified` only under a PASSED verdict.
+- **When XML verification did not run,** no count table is shown. The
+  summary states whether the step was skipped, cancelled, or had no
+  recognizable outcome.
+- **A Maven failure** is not described as an assertion failure. The summary
+  states that it may be a compilation, dependency or test failure, and that
+  the Maven log identifies which.
+- **After earlier failures,** the summary still runs unless the run was
+  cancelled. A FAILED or NOT RUN verdict exits 0 and never masks the
+  earlier failure: the failed step keeps the job failed. An INCONSISTENT
+  verdict fails the summary step itself, after the summary has been
+  written. So when Maven and XML verification both succeed, incomplete or
+  inconsistent smoke verification evidence cannot leave a green job. A
+  genuine error in the script also fails the step.
+
+**Review history.** Lia conducted an independent offline review of the
+implementation before the implementation commit. The results below come
+from Lia's contemporaneous review records.
+
+| Review | Workflow | Results |
+|---|---|---|
+| Initial review | 447 lines | 59 synthetic XML report sets: 3 valid sets accepted, 56 invalid sets rejected; zero acceptance or rejection discrepancies between the original and the extended XML verifier. 93 local summary scenarios. |
+| Review of the corrected implementation | 453 lines | 59/59 XML regression cases passed; 93/93 summary scenarios passed. |
+
+The initial review found an exit-code issue. When otherwise successful
+steps supplied incomplete evidence, the summary reported INCONSISTENT but
+exited 0, which would have left the job green. Three corrections followed:
+
+- an INCONSISTENT verdict now produces an error annotation and exits with
+  code 1, after the summary has been written;
+- Git unavailability and timeouts are handled and reported as
+  `Unavailable`;
+- skipped, cancelled and unavailable XML outcomes now produce distinct
+  diagnostic messages.
+
+These review figures are reported as recorded per review. They are not
+added together, because the scenarios may overlap. The later 17 synthetic
+evidence-consistency checks are documented separately below.
+
+**Unchanged scope.** These are unchanged:
+
+- the workflow name, triggers (`push` to `ci/001-smoke`; `pull_request` to
+  `main` for `opened`, `synchronize` and `reopened`) and `contents: read`;
+- the pinned action SHAs, the runner and the 10-minute job timeout;
+- the Maven command `mvn -B -ntp -Dtest=EnvironmentSmokeTest clean test`;
+- every XML validation requirement, and the verifier's condition that it
+  runs only after Maven succeeds;
+- `EnvironmentSmokeTest` (`verifyBasicCalculation`, which asserts
+  `2 + 2` equals 4), the other Java sources and `pom.xml`.
+
+### Run #8 — Baseline
+
+| Evidence | Value |
+|---|---|
+| Event | `pull_request` / `opened` |
+| Pull request | #3 |
+| Source commit | `e68b96d` |
+| HEAD matches `GITHUB_SHA` | yes |
+| HEAD tree | the implementation tree `1d45970` |
+| Tracked files differing from HEAD | 0 |
+| Java version | `21.0.13+2` (setup-java output) |
+| Maven / XML verification | SUCCESS / SUCCESS |
+| Test execution result | PASSED |
+| Validation errors | 0 |
+| XML counts | all eight verified |
+| GitHub Actions job | SUCCESS |
+
+### Experiment 1 — Malformed TestNG XML report
+
+| Item | Value |
+|---|---|
+| Experiment commit | `ba07fa9af218af725f981a7a3f4ee4c17f0af766` |
+| Temporary workflow change | 55 insertions |
+| Run | #9, `pull_request` / `synchronize` |
+
+A temporary step ran only on the runner, after Maven succeeded. It was
+gated to `synchronize` events on PR #3 from `ci/003-smoke-summary` to
+`main` in this repository. It first confirmed that
+`target/surefire-reports/testng-results.xml` existed, was nonempty, parsed
+successfully and had the root `<testng-results>`. It then appended one
+byte, the character `<`, and confirmed that the report no longer parsed.
+
+The injection step and the independent XML verifier reported the same
+parse error:
+
+```
+unclosed token: line 18, column 0
+```
+
+| Evidence | Value |
+|---|---|
+| Maven | SUCCESS |
+| XML verification | FAILURE |
+| XML verification output | `failed` |
+| Validation errors | 1 |
+| Test execution result | NOT VERIFIED |
+| Surefire counts | available: 1 / 0 / 0 / 0 |
+| TestNG counts | Unavailable |
+| Count rows | all eight `Not verified` |
+| HEAD matches `GITHUB_SHA` | yes |
+| HEAD tree | `0619097de2d58a2bc4be27f00f4fa9c4f308c35f` |
+| Tracked files differing from HEAD | 0 |
+| GitHub Actions job | FAILED (expected) |
+
+The HEAD tree differs from the implementation tree. That is expected,
+because the experiment commit adds the temporary workflow step.
+
+The XML verifier wrote its structured outputs and then exited with code 1.
+In this run, those outputs reached the summary step: the `failed` result,
+the error count and the Surefire counts were all displayed. The design
+does not depend on this, because a failure verdict never requires the
+outputs to be present; this run shows that they were available. Tracked
+differences stayed 0 because only the generated report under `target/`
+changed, and it is not a tracked file.
+
+**Experiment QA verdict:** PASS.
+
+### Experiment 1 recovery
+
+| Item | Value |
+|---|---|
+| Recovery commit | `793e0238162140b4aa0a4070763b8a8b2291f052` |
+| Method | `git revert` of `ba07fa9`; the 55 temporary lines were removed |
+| Restored workflow blob | `75f7acdd555ef7522e68e78250945688efa1e165` |
+| Restored Git tree | `1d459702d5e42e2f0d4eba9457e1537429c95da6` |
+| Run | #10, `pull_request` / `synchronize` |
+
+The PowerShell recovery audit for this recovery explicitly confirmed the
+restored workflow blob. The restored tree was verified directly during the
+same recovery.
+
+| Evidence | Value |
+|---|---|
+| Maven | BUILD SUCCESS; 1 test, 0 failures, 0 errors, 0 skipped |
+| XML verification | PASSED |
+| XML verification output | `passed` |
+| Validation errors | 0 |
+| Test execution result | PASSED |
+| XML counts | all eight verified |
+| HEAD matches `GITHUB_SHA` | yes |
+| HEAD tree | the implementation tree |
+| Tracked files differing from HEAD | 0 |
+| GitHub Actions job | SUCCESS |
+
+### Experiment 2 — Maven assertion failure
+
+| Item | Value |
+|---|---|
+| Experiment commit | `fede0aabcb408dbcdfd385db208c90d1768a1f40` |
+| Temporary workflow change | 65 insertions |
+| Run | #11, `pull_request` / `synchronize` |
+
+A temporary step ran only on the runner, after the version check and
+before Maven, with the same gating as Experiment 1. It changed
+`EnvironmentSmokeTest.java` on the runner as a byte-level edit:
+
+```
+Assert.assertEquals(2 + 2, 4);   ->   Assert.assertEquals(2 + 2, 5);
+```
+
+It confirmed exactly one replacement and exactly one changed byte, at
+offset 214. The file stayed 226 bytes long. The modified file was
+deliberately not restored. The tracked Java source in Git was never
+changed.
+
+Maven evidence:
+
+```
+EnvironmentSmokeTest.verifyBasicCalculation
+EnvironmentSmokeTest.java:9
+java.lang.AssertionError: expected [5] but found [4]
+
+Tests run: 1, Failures: 1, Errors: 0, Skipped: 0
+BUILD FAILURE
+```
+
+Maven's total time was 9.347 seconds, and the step ended with exit code 1.
+
+| Summary evidence | Value |
+|---|---|
+| Maven | FAILURE |
+| XML verification | SKIPPED |
+| Test execution result | NOT VERIFIED |
+| XML count table | not shown |
+| Tracked files differing from HEAD | 1 |
+| HEAD matches `GITHUB_SHA` | yes |
+| HEAD tree | `87618a67ba969c4427ca1b80f23bb60e71cc990f` |
+| GitHub Actions job | FAILED (expected) |
+
+**Maven-confirmed failure versus NOT VERIFIED.** The Maven log proves that
+the assertion failed. The summary's test result means something narrower:
+whether the result was confirmed by the independent XML verification.
+Because Maven failed, that verification was skipped, as designed. The
+summary therefore does not re-state the failure from its own evidence. It
+reports the Maven step as FAILURE and the test result as NOT VERIFIED, and
+it points to the Maven log for the cause. It does not call the Maven
+failure an assertion failure, because the same outcome could come from a
+compilation or dependency failure.
+
+**Why the runner change was visible without changing the commit.** HEAD,
+its tree and its parents describe the committed content that was checked
+out. Editing a file on the runner changes the working tree, not the
+commit, so HEAD still matched `GITHUB_SHA`. The reported HEAD tree,
+`87618a6`, is the committed tree. It differs from the implementation tree
+because the experiment commit adds the temporary workflow step, and it
+cannot reflect the runner's later edit to the Java file. `git status`
+compares the working tree with HEAD, so it found the one modified tracked
+file. This is the distinction between committed tree identity and
+uncommitted runner modifications that the summary states.
+
+**Experiment QA verdict:** PASS.
+
+### Experiment 2 recovery
+
+| Item | Value |
+|---|---|
+| Recovery commit | `d8e39c54b3ff99b8ba67082d844b7d3450a807c6` |
+| Method | `git revert` of `fede0aa`; the 65 temporary lines were removed |
+| Restored workflow blob | `75f7acdd555ef7522e68e78250945688efa1e165` |
+| Restored Git tree | `1d459702d5e42e2f0d4eba9457e1537429c95da6` |
+| Workflow length | 453 lines |
+| Run | #12, `pull_request` / `synchronize` |
+
+| Evidence | Value |
+|---|---|
+| Source commit | `d8e39c5` |
+| HEAD matches `GITHUB_SHA` | yes |
+| HEAD tree | the implementation tree |
+| Tracked files differing from HEAD | 0 |
+| Maven / XML verification | SUCCESS / SUCCESS |
+| Test execution result | PASSED |
+| Validation errors | 0 |
+| XML counts | all eight verified |
+| GitHub Actions job | SUCCESS |
+
+Before this entry was written, the local `.github/workflows/ci-smoke.yml`
+was inspected: it has 453 lines and no temporary experiment block.
+
+### Additional independent offline validation
+
+Lia ran the approved summary script separately against 17 synthetic input
+combinations in an isolated environment. In every case, both the Maven
+and XML verification outcomes were set to `success`.
+
+| Cases | Input | Result |
+|---|---|---|
+| 1 | complete and correct evidence | PASSED, exit 0 |
+| 8 | one different XML count omitted in each | INCONSISTENT, exit 1 |
+| 8 | one different XML count changed to an incorrect value in each | INCONSISTENT, exit 1 |
+
+All 17 cases behaved as expected. In each of the 16 negative cases:
+
+- the summary was written;
+- the test result was NOT VERIFIED;
+- every count row was `Not verified`;
+- an error annotation command was emitted;
+- the script exited with code 1.
+
+These were synthetic offline checks of the summary script alone, run with
+constructed inputs. They were not GitHub Actions runs, and they did not
+involve Maven, real reports or a real job result.
+
+### Comparative results
+
+| | Run #8 | Run #9 | Run #10 | Run #11 | Run #12 |
+|---|---|---|---|---|---|
+| Role | baseline | Experiment 1 | recovery 1 | Experiment 2 | recovery 2 |
+| Activity type | `opened` | `synchronize` | `synchronize` | `synchronize` | `synchronize` |
+| Commit | `e68b96d` | `ba07fa9` | `793e023` | `fede0aa` | `d8e39c5` |
+| Workflow change | implementation | +55 | −55 (revert) | +65 | −65 (revert) |
+| Injection | none | `<` appended to TestNG XML | none | 4 → 5 in test source | none |
+| Maven | SUCCESS | SUCCESS | SUCCESS | FAILURE | SUCCESS |
+| XML verification | SUCCESS | FAILURE | SUCCESS | SKIPPED | SUCCESS |
+| Test execution result | PASSED | NOT VERIFIED | PASSED | NOT VERIFIED | PASSED |
+| Validation errors | 0 | 1 | 0 | not shown (XML skipped) | 0 |
+| XML counts | 8 verified | Surefire available, TestNG Unavailable; none verified | 8 verified | no table | 8 verified |
+| Tracked files differing | 0 | 0 | 0 | 1 | 0 |
+| HEAD matches `GITHUB_SHA` | yes | yes | yes | yes | yes |
+| HEAD tree | `1d45970` (implementation) | `0619097` | `1d45970` (implementation) | `87618a6` | `1d45970` (implementation) |
+| GitHub Actions job | SUCCESS | FAILED | SUCCESS | FAILED | SUCCESS |
+| Experiment QA verdict | — | PASS | — | PASS | — |
+
+**CI job status versus experiment QA verdict.** The job status answers
+whether the smoke verification passed on that run's content. The QA
+verdict answers whether an experiment behaved as designed. In Runs #9 and
+#11, the failed job was the expected and correct outcome, so each
+experiment passed. A green job in either run would have been an
+experiment failure, because it would have meant the injected fault went
+undetected.
+
+**Repeated restoration.** Each experiment was removed with `git revert`,
+which keeps the history: `ba07fa9` and `fede0aa` stay visible and
+auditable. No history was rewritten or force-pushed. Each experiment
+commit had its own tree (`0619097` and `87618a6`). Each recovery restored
+the approved workflow blob `75f7acd` and the implementation tree
+`1d45970`: first in `793e023`, where the PowerShell recovery audit
+confirmed the blob, and again in `d8e39c5`. The runs on the recovery
+commits, #10 and #12, reported HEAD trees matching the implementation tree
+and passed. The baseline result was therefore reproduced twice on
+identical tracked content.
+
+### Conclusions and limitations
+
+- The CI-003 implementation and its planned failure and recovery
+  validation completed successfully.
+- PR #3 is still open at the time of this checkpoint. Nothing has been
+  integrated into `main`.
+- Both temporary experiment blocks were removed.
+- Tracked-file diagnostics are point-in-time observations, made when the
+  summary step runs. They do not establish artifact identity, and they do
+  not prove the exact working-directory state throughout execution.
+- Cancellation and the NOT RUN verdict were not exercised in the five
+  documented GitHub Actions runs.
+- The INCONSISTENT verdict was tested only offline, with synthetic inputs.
+- No production deployment was performed.
+- Only `EnvironmentSmokeTest` ran in CI. No full UI or API regression was
+  executed in CI.
+- Branch protection enforcement was not evaluated.
+- No new application defect was established. BD-001 and BD-002 remain open
+  and unchanged.
